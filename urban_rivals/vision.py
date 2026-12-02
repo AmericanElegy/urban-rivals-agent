@@ -375,18 +375,10 @@ def board_summary(state,observed=None):
     """Compact record of what was read, so odd advice can be checked later."""
     return {"round":state.round,"leader":state.leader,"observed":observed,"day":state.day,
             "players":[{"life":p.life,"pillz":p.pillz,"used":list(p.used),
-                        "effects":[list(e) for e in p.effects],
+                        "effects":[[e.kind,e.life,e.pillz] for e in p.effects],
                         "hand":[f"{c.name} {c.power}/{c.damage} {c.stars}* {c.clan}"
                                 + ("" if c.ability or c.bonus else " (no modeled text)")
                                 for c in p.hand]} for p in state.players]}
-
-
-def board_summary(state,observed=None):
-    """Compact record of what was read, so odd advice can be checked later."""
-    return {"round":state.round,"leader":state.leader,"observed":observed,"day":state.day,
-            "players":[{"life":p.life,"pillz":p.pillz,"used":list(p.used),
-                        "hand":[f"{c.name} {c.power}/{c.damage} {c.stars}* {c.clan}" for c in p.hand]}
-                       for p in state.players]}
 
 
 @dataclass(frozen=True)
@@ -1124,7 +1116,7 @@ class CanvasReader:
 
 class VisionSession:
     """Single-match, single-action-per-frame state machine. Defaults to inspect."""
-    def __init__(self, reader=None, execute=False, iterations=500, clock=time.monotonic, mode="training", advisor=False, calibration=None):
+    def __init__(self, reader=None, execute=False, iterations=500, clock=time.monotonic, mode="training", advisor=False, calibration=None, recorder=None):
         if mode not in VALID_MODES:
             raise ValueError(f"Unsupported mode: {mode!r}")
         self.reader=reader or CanvasReader()
@@ -1150,6 +1142,9 @@ class VisionSession:
         self.panel_candidate_at=None
         # Only user-saved calibration (see calibration.load_saved_calibration).
         self.calibration=calibration
+        # Optional MatchRecorder: logs what each opponent actually played.
+        self.recorder=recorder
+        self._finished=False
         self.fury_on=False
         self.expected_damage=None
         self._min_attempts=0
@@ -1211,6 +1206,9 @@ class VisionSession:
         if "login" in norm or "playasguest" in norm:
             raise RecognitionError("Game requires sign-in; no login is automated")
         if "playagain" in norm and ("victory" in norm or "defeat" in norm):
+            if self.recorder is not None and self.state is not None and not self._finished:
+                self._finished=True
+                self.recorder.finish(self.session_id,self.mode,"victory" if "victory" in norm else "defeat")
             return {"status":"Match ended; no automatic requeue", "stop":True}
         stake="confirmthestake" in norm
         if self.phase=="board":
@@ -1242,6 +1240,9 @@ class VisionSession:
                 if not settled:
                     return {"status":"Waiting for a second matching board reading", "action":None}
                 self.board_candidate=None
+            if (self.recorder is not None and self.state is not None
+                    and board.state.round==self.state.round+1):
+                self.recorder.round(self.session_id,self.mode,self.state,board.state,board.spent)
             self.state=board.state
             if not self.execute:
                 if self.advisor:

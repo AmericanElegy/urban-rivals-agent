@@ -1,0 +1,99 @@
+"""Match recorder: what real opponents actually did, round by round.
+
+Runs alongside Advisor (or Auto-Play) and appends one JSON line per finished
+round to local/matches.jsonl: both full hands as read, which card each side
+played, the Pillz each side spent (read from the played-card markers), Fury
+when the life/pillz change pins it down, who won, and the resources before and
+after. A final line records the match result. Nothing is clicked or sent
+anywhere; this is the dataset for learning human tendencies.
+"""
+from __future__ import annotations
+
+import json
+import time
+from pathlib import Path
+
+from .engine import Move, State, resolve
+
+
+def _card(c):
+    return {"name": c.name, "power": c.power, "damage": c.damage, "stars": c.stars, "clan": c.clan}
+
+
+def _resources(state: State):
+    return [{"life": p.life, "pillz": p.pillz} for p in state.players]
+
+
+def infer_fury(before: State, ours: Move, theirs: Move, after: State):
+    """(our_fury, their_fury) if exactly one combination explains the new
+    life/pillz on screen, else None for the ambiguous side(s)."""
+    target = (tuple(p.life for p in after.players), tuple(p.pillz for p in after.players))
+    fits = []
+    for f0 in (False, True):
+        for f1 in (False, True):
+            try:
+                s = resolve(before, Move(ours.card, ours.pillz, f0), Move(theirs.card, theirs.pillz, f1))
+            except ValueError:
+                continue
+            if (tuple(p.life for p in s.players), tuple(p.pillz for p in s.players)) == target:
+                fits.append((f0, f1))
+    if not fits:
+        return None, None
+    ours_f = fits[0][0] if all(f[0] == fits[0][0] for f in fits) else None
+    theirs_f = fits[0][1] if all(f[1] == fits[0][1] for f in fits) else None
+    return ours_f, theirs_f
+
+
+class MatchRecorder:
+    def __init__(self, path: str | Path):
+        self.path = Path(path)
+
+    def _write(self, entry: dict) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(entry) + "\n")
+        except OSError:
+            pass  # recording must never stop play
+
+    def round(self, match_id: str, mode: str, before: State, after: State, spent) -> dict | None:
+        """Record the round that turned `before` into `after` (one card each)."""
+        new = [set(after.players[i].used) - set(before.players[i].used) for i in range(2)]
+        if any(len(s) != 1 for s in new):
+            return None
+        ours_i, theirs_i = (next(iter(s)) for s in new)
+        ours_p, theirs_p = spent[0][ours_i], spent[1][theirs_i]
+        fury = (None, None)
+        if ours_p is not None and theirs_p is not None:
+            fury = infer_fury(before, Move(ours_i, ours_p), Move(theirs_i, theirs_p), after)
+        won = after.players[0].last_won
+        entry = {
+            "type": "round", "time": time.time(), "match": match_id, "mode": mode,
+            "round": before.round, "we_led": before.leader == 0, "day": before.day,
+            "hands": [[_card(c) for c in p.hand] for p in before.players],
+            "before": _resources(before), "after": _resources(after),
+            "played": [ours_i, theirs_i], "pillz": [ours_p, theirs_p], "fury": list(fury),
+            "winner": None if won is None else (0 if won else 1),
+        }
+        self._write(entry)
+        return entry
+
+    def finish(self, match_id: str, mode: str, result: str | None) -> None:
+        self._write({"type": "result", "time": time.time(), "match": match_id, "mode": mode,
+                     "result": result})
+
+
+def load_rounds(path: str | Path) -> list[dict]:
+    """All recorded rounds (for training the opponent model)."""
+    rows = []
+    try:
+        for line in Path(path).read_text(encoding="utf-8").splitlines():
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if entry.get("type") == "round":
+                rows.append(entry)
+    except OSError:
+        pass
+    return rows

@@ -1,0 +1,72 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from urban_rivals.engine import Card, Move, Player, State, parse_effect, resolve
+from urban_rivals.recorder import MatchRecorder, infer_fury, load_rounds
+from urban_rivals.vision import Board, VisionSession
+
+
+def card(name, power, damage, clan="X"):
+    return Card(name, power, damage, 3, clan, (), ())
+
+
+OURS = (card("A", 7, 4), card("B", 6, 3), card("C", 8, 2), card("D", 5, 5))
+THEIRS = (card("E", 6, 4, "Y"), card("F", 7, 3, "Y"), card("G", 5, 5, "Y"), card("H", 8, 2, "Y"))
+START = State((Player(OURS, 12, 12), Player(THEIRS, 12, 12)), leader=0, day=True)
+
+
+class RecorderTests(unittest.TestCase):
+    def test_round_entry_and_fury_inference(self):
+        after = resolve(START, Move(0, 3), Move(2, 4, True))       # they bid 4 + Fury
+        spent = ((3, None, None, None), (None, None, 4, None))
+        with tempfile.TemporaryDirectory() as d:
+            rec = MatchRecorder(Path(d) / "matches.jsonl")
+            entry = rec.round("m1", "efc", START, after, spent)
+            rec.finish("m1", "efc", "victory")
+            rows = load_rounds(Path(d) / "matches.jsonl")
+            lines = (Path(d) / "matches.jsonl").read_text().splitlines()
+        self.assertEqual(entry["played"], [0, 2])
+        self.assertEqual(entry["pillz"], [3, 4])
+        self.assertEqual(entry["fury"], [False, True])
+        self.assertEqual(entry["winner"], 0)                       # 7*4=28 beats 5*5=25
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(json.loads(lines[-1])["result"], "victory")
+
+    def test_unknown_fury_when_life_does_not_pin_it(self):
+        # The loser's Fury never shows in life/pillz beyond its cost, so the
+        # cost alone identifies it; without a pillz read nothing is inferred.
+        after = resolve(START, Move(0, 3), Move(2, 1))
+        self.assertEqual(infer_fury(START, Move(0, 3), Move(2, 1), after), (False, False))
+
+    def test_session_records_each_round_transition(self):
+        after = resolve(START, Move(0, 3), Move(2, 4))
+        boards = iter([Board(START, None, 60, ((None,) * 4, (None,) * 4)),
+                       Board(after, 0, 60, ((3, None, None, None), (None, None, 4, None)))])
+
+        class Reader:
+            CENTERS = (.221, .406, .591, .776)
+            def text(self, image, box, minimum=.85):
+                return "ROUND YOUR TURN"
+            def board(self, image, previous=None, submitted=None, allow_mid_match=False):
+                return next(boards)
+
+        class Recorder:
+            def __init__(self):
+                self.rounds, self.finished = [], []
+            def round(self, *args):
+                self.rounds.append(args)
+            def finish(self, *args):
+                self.finished.append(args)
+
+        rec = Recorder()
+        session = VisionSession(Reader(), execute=False, advisor=True, iterations=10, recorder=rec)
+        session.step(None)
+        session.step(None)
+        self.assertEqual(len(rec.rounds), 1)
+        self.assertEqual(rec.rounds[0][3].round, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
