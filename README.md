@@ -34,3 +34,23 @@ Local Chrome extension + Python 3.12 bridge for **Urban Rivals** WebGL matches (
 python3 -m unittest discover -s tests
 node --test browser-extension/*.test.js
 ```
+
+
+## Trained win-chance model (optional, NVIDIA GPU)
+
+The planner values each outcome of a round by the chance of winning the match
+from there. By default it estimates that with random playouts (seconds per
+board). A small neural network trained on self-play answers in milliseconds:
+
+```powershell
+.\Train-ValueModel.ps1          # self-play -> GPU training -> arena test
+```
+
+1. `selfplay` plays 200,000 matches on the CPU and records every position.
+2. `train-value` trains the network with PyTorch (CUDA if available) and saves
+   `local\value_model-candidate.npz`.
+3. `arena` plays the candidate against the rollout planner from both seats and
+   installs it as `local\value_model.npz` only if it is not significantly worse.
+
+The bridge uses `local\value_model.npz` automatically (numpy only, no PyTorch).
+Set `UR_AGENT_VALUE=rollouts` to switch back to playouts.

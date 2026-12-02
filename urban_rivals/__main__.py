@@ -15,7 +15,8 @@ def sample(advice, rng):
 
 def main():
     parser = argparse.ArgumentParser(description="Urban Rivals local strategy agent")
-    parser.add_argument("command", choices=("advise", "simulate", "serve", "inspect", "replay", "verify-match", "verify-log", "coverage", "reference"))
+    parser.add_argument("command", choices=("advise", "simulate", "serve", "inspect", "replay", "verify-match", "verify-log", "coverage", "reference",
+                                                 "selfplay", "train-value", "arena"))
     parser.add_argument("state", nargs="?", help="State JSON, canvas PNG, or manifest for the selected command")
     parser.add_argument("--side", type=int, choices=(0, 1), default=0)
     parser.add_argument("--observed-card", type=int)
@@ -26,8 +27,28 @@ def main():
     parser.add_argument("--reuse-pairing-token", action="store_true", help="Reuse the existing local token for a diagnostic server restart")
     parser.add_argument("--port", type=int, default=8876)
     parser.add_argument("--output", default="local", help="Local canvas/receipt directory")
+    parser.add_argument("--epochs", type=int, default=8, help="train-value: passes over the data")
+    parser.add_argument("--workers", type=int, help="selfplay: CPU processes (default: all but one)")
     args = parser.parse_args()
     try:
+        if args.command=="selfplay":
+            # python -m urban_rivals selfplay --games 200000
+            from .selfplay import generate
+            out=Path(args.output)/"selfplay.npz"; out.parent.mkdir(parents=True,exist_ok=True)
+            print(json.dumps(generate(args.games,str(out),args.workers,args.seed),indent=2))
+            return
+        if args.command=="train-value":
+            # python -m urban_rivals train-value   (uses the NVIDIA GPU when PyTorch sees it)
+            from .train_value import train
+            data=args.state or str(Path(args.output)/"selfplay.npz")
+            # Trains a candidate; `arena` promotes it only if it holds up in play.
+            print(json.dumps(train(data,str(Path(args.output)/"value_model-candidate.npz"),args.epochs),indent=2))
+            return
+        if args.command=="arena":
+            # python -m urban_rivals arena --games 50  (trained model vs rollouts, both seats)
+            from .selfplay import arena
+            print(json.dumps(arena(args.games,args.seed),indent=2))
+            return
         if args.command=="reference":
             if not args.state:raise ValueError("reference requires a card name")
             from .reference_database import lookup_reference

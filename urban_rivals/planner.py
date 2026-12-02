@@ -219,6 +219,13 @@ def plan(state: State, side: int = 0, observed_card: int | None = None,
             for b in cols:
                 outcomes[(a, b)] = resolve(state, *((a, b) if side == 0 else (b, a)))
     leaves = set(outcomes.values())
+    from .value_model import load as load_value_model
+    model = load_value_model()
+    if model is not None:
+        # Trained network: every leaf at once in one batched pass (milliseconds).
+        leaf_list = list(leaves)
+        odds = dict(zip(leaf_list, model.predict(leaf_list)))
+        return _choose(state, side, leader, games, outcomes, odds, observed_card)
     # Keep the first frame inside the bridge's deadline: fewer rollouts when
     # there are many leaves and few cores, never fewer than 4.
     rounds_left = max(1, 4 - state.round)
@@ -226,7 +233,10 @@ def plan(state: State, side: int = 0, observed_card: int | None = None,
         len(leaves) * rounds_left * SECONDS_PER_RESOLVE / max(1, getattr(_POOL, "_max_workers", 1)))
     rollouts = max(4, min(rollouts, int(SECONDS_BUDGET / cost))) if cost else rollouts
     odds = _evaluate_all(leaves, rollouts)
+    return _choose(state, side, leader, games, outcomes, odds, observed_card)
 
+
+def _choose(state, side, leader, games, outcomes, odds, observed_card):
     def value(mine: Move, theirs: Move) -> float:
         p0 = odds[outcomes[(mine, theirs)]]
         return p0 if side == 0 else 1 - p0
