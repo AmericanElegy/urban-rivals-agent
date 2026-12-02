@@ -10970,17 +10970,15 @@
     {
       "source": "https://www.urban-rivals.com/game/characters/?id_perso=1401",
       "name": "Nega D Ld",
-      "result": "rejected",
-      "reason": "Unsupported effect: 'Corrupt 2 Min 5'",
-      "record": {
-        "ability": "Corrupt 2 Min. 5",
-        "bonus": "-10 Opp Attack, Min 3",
-        "clan": "Uppers",
-        "damage": 8,
+      "result": "existing",
+      "card": {
         "name": "Nega D Ld",
         "power": 8,
+        "damage": 8,
         "stars": 5,
-        "url": "https://www.urban-rivals.com/game/characters/?id_perso=1401"
+        "clan": "Uppers",
+        "ability": "Corrupt 2 Min. 5",
+        "bonus": "-10 Opp Attack, Min 3"
       }
     },
     {
@@ -11168,17 +11166,15 @@
     {
       "source": "https://www.urban-rivals.com/game/characters/?id_perso=967",
       "name": "Lydia",
-      "result": "rejected",
-      "reason": "Unsupported effect: 'Bonus Protection'",
-      "record": {
-        "ability": "Courage: Bonus Protection",
-        "bonus": "-10 Opp Attack, Min 3",
-        "clan": "Uppers",
-        "damage": 4,
+      "result": "existing",
+      "card": {
         "name": "Lydia",
         "power": 7,
+        "damage": 4,
         "stars": 3,
-        "url": "https://www.urban-rivals.com/game/characters/?id_perso=967"
+        "clan": "Uppers",
+        "ability": "Courage: Bonus Protection",
+        "bonus": "-10 Opp Attack, Min 3"
       }
     },
     {
@@ -20962,17 +20958,15 @@
     {
       "source": "https://www.urban-rivals.com/game/characters/?id_perso=1816",
       "name": "Wilo Ld",
-      "result": "rejected",
-      "reason": "Unsupported effect: 'Repair 1, Max 14'",
-      "record": {
-        "ability": "Repair 1, Max. 14",
-        "bonus": "Growth: -1 Opp Power, Min 4",
-        "clan": "Dominion",
-        "damage": 2,
+      "result": "existing",
+      "card": {
         "name": "Wilo Ld",
         "power": 6,
+        "damage": 2,
         "stars": 2,
-        "url": "https://www.urban-rivals.com/game/characters/?id_perso=1816"
+        "clan": "Dominion",
+        "ability": "Repair 1, Max. 14",
+        "bonus": "Growth: -1 Opp Power, Min 4"
       }
     },
     {
@@ -21904,17 +21898,15 @@
     {
       "source": "https://www.urban-rivals.com/game/characters/?id_perso=2503",
       "name": "Karkass Cr",
-      "result": "rejected",
-      "reason": "Unsupported effect: 'Sinister Symmetry'",
-      "record": {
-        "ability": "Sinister Symmetry",
-        "bonus": "Stop Opp. Bonus",
-        "clan": "Nightmare",
-        "damage": 6,
+      "result": "existing",
+      "card": {
         "name": "Karkass Cr",
         "power": 9,
+        "damage": 6,
         "stars": 5,
-        "url": "https://www.urban-rivals.com/game/characters/?id_perso=2503"
+        "clan": "Nightmare",
+        "ability": "Sinister Symmetry",
+        "bonus": "Stop Opp. Bonus"
       }
     },
     {
@@ -26110,17 +26102,15 @@
     {
       "source": "https://www.urban-rivals.com/game/characters/?id_perso=2399",
       "name": "Glibon Cr",
-      "result": "rejected",
-      "reason": "Unsupported effect: 'Perfection'",
-      "record": {
-        "ability": "Perfection",
-        "bonus": "-8 Opp Attack, Min 3",
-        "clan": "Sakrohm",
-        "damage": 9,
+      "result": "existing",
+      "card": {
         "name": "Glibon Cr",
         "power": 9,
+        "damage": 9,
         "stars": 5,
-        "url": "https://www.urban-rivals.com/game/characters/?id_perso=2399"
+        "clan": "Sakrohm",
+        "ability": "Perfection",
+        "bonus": "-8 Opp Attack, Min 3"
       }
     },
     {
@@ -29220,17 +29210,15 @@
     {
       "source": "https://www.urban-rivals.com/game/characters/?id_perso=2683",
       "name": "Mighty Kyrioz",
-      "result": "rejected",
-      "reason": "Unsupported effect: 'Repair 1, Max 19'",
-      "record": {
-        "ability": "Asymmetry: Repair 1, Max. 19",
-        "bonus": "Bet > 3 Pillz: +3 Life",
-        "clan": "Zenith",
-        "damage": 7,
+      "result": "existing",
+      "card": {
         "name": "Mighty Kyrioz",
         "power": 9,
+        "damage": 7,
         "stars": 5,
-        "url": "https://www.urban-rivals.com/game/characters/?id_perso=2683"
+        "clan": "Zenith",
+        "ability": "Asymmetry: Repair 1, Max. 19",
+        "bonus": "Bet > 3 Pillz: +3 Life"
       }
     },
     {
@@ -33870,33 +33858,29 @@
     {
       "source": "https://www.urban-rivals.com/game/characters/?id_perso=1885",
       "name": "Memento",
-      "result": "rejected",
-      "reason": "Unsupported effect: 'Remove Ability Conditions'",
-      "record": {
-        "ability": "Remove Ability Conditions",
-        "bonus": "Cancel Leader",
-        "clan": "Leader",
-        "damage": 9,
+      "result": "existing",
+      "card": {
         "name": "Memento",
         "power": 9,
+        "damage": 9,
         "stars": 5,
-        "url": "https://www.urban-rivals.com/game/characters/?id_perso=1885"
+        "clan": "Leader",
+        "ability": "Remove Ability Conditions",
+        "bonus": "Cancel Leader"
       }
     },
     {
       "source": "https://www.urban-rivals.com/game/characters/?id_perso=1715",
       "name": "Robert Cobb",
-      "result": "rejected",
-      "reason": "Unsupported effect: 'Bypass'",
-      "record": {
-        "ability": "Bypass",
-        "bonus": "Cancel Leader",
-        "clan": "Leader",
-        "damage": 8,
+      "result": "existing",
+      "card": {
         "name": "Robert Cobb",
         "power": 9,
+        "damage": 8,
         "stars": 5,
-        "url": "https://www.urban-rivals.com/game/characters/?id_perso=1715"
+        "clan": "Leader",
+        "ability": "Bypass",
+        "bonus": "Cancel Leader"
       }
     },
     {
@@ -33944,17 +33928,15 @@
     {
       "source": "https://www.urban-rivals.com/game/characters/?id_perso=1309",
       "name": "Solomon",
-      "result": "rejected",
-      "reason": "Unsupported effect: 'Tie-break'",
-      "record": {
-        "ability": "Tie-break",
-        "bonus": "Cancel Leader",
-        "clan": "Leader",
-        "damage": 6,
+      "result": "existing",
+      "card": {
         "name": "Solomon",
         "power": 8,
+        "damage": 6,
         "stars": 5,
-        "url": "https://www.urban-rivals.com/game/characters/?id_perso=1309"
+        "clan": "Leader",
+        "ability": "Tie-break",
+        "bonus": "Cancel Leader"
       }
     },
     {
@@ -34062,17 +34044,15 @@
     {
       "source": "https://www.urban-rivals.com/game/characters/?id_perso=275",
       "name": "Ashigaru",
-      "result": "rejected",
-      "reason": "Unsupported effect: 'Counter-attack'",
-      "record": {
-        "ability": "Counter-attack",
-        "bonus": "Cancel Leader",
-        "clan": "Leader",
-        "damage": 6,
+      "result": "existing",
+      "card": {
         "name": "Ashigaru",
         "power": 9,
+        "damage": 6,
         "stars": 5,
-        "url": "https://www.urban-rivals.com/game/characters/?id_perso=275"
+        "clan": "Leader",
+        "ability": "Counter-attack",
+        "bonus": "Cancel Leader"
       }
     },
     {
@@ -34176,17 +34156,15 @@
     {
       "source": "https://www.urban-rivals.com/game/characters/?id_perso=2623",
       "name": "Wachtmann",
-      "result": "rejected",
-      "reason": "Unsupported effect: '+1 Pow./ Life Lost Max 15'",
-      "record": {
-        "ability": "+1 Pow./ Life Lost Max. 15",
-        "bonus": "Infiltrated",
-        "clan": "Oculus",
-        "damage": 6,
+      "result": "existing",
+      "card": {
         "name": "Wachtmann",
         "power": 8,
+        "damage": 6,
         "stars": 5,
-        "url": "https://www.urban-rivals.com/game/characters/?id_perso=2623"
+        "clan": "Oculus",
+        "ability": "Infiltrates(Frozn|Jungo|Komboka|Roots|Ulu Watu|Zenith): +1 Pow./ Life Lost Max. 15",
+        "bonus": "Infiltrated"
       }
     },
     {
@@ -34248,49 +34226,43 @@
     {
       "source": "https://www.urban-rivals.com/game/characters/?id_perso=2606",
       "name": "Urbex",
-      "result": "rejected",
-      "reason": "Infiltrates requires its official clan list",
-      "record": {
-        "ability": "Growth: Dope 1, Max. 20",
-        "bonus": "Infiltrated",
-        "clan": "Oculus",
-        "damage": 7,
+      "result": "existing",
+      "card": {
         "name": "Urbex",
         "power": 9,
+        "damage": 7,
         "stars": 5,
-        "url": "https://www.urban-rivals.com/game/characters/?id_perso=2606"
+        "clan": "Oculus",
+        "ability": "Infiltrates(Bangers|Junkz|Montana|Pussycats|Tolvack|Uppers): Growth: Dope 1, Max. 20",
+        "bonus": "Infiltrated"
       }
     },
     {
       "source": "https://www.urban-rivals.com/game/characters/?id_perso=2598",
       "name": "Dark Kerozinn",
-      "result": "rejected",
-      "reason": "Infiltrates requires its official clan list",
-      "record": {
-        "ability": "Rev.: -5 Opp. Pow., Min 1",
-        "bonus": "Infiltrated",
-        "clan": "Oculus",
-        "damage": 6,
+      "result": "existing",
+      "card": {
         "name": "Dark Kerozinn",
         "power": 8,
+        "damage": 6,
         "stars": 5,
-        "url": "https://www.urban-rivals.com/game/characters/?id_perso=2598"
+        "clan": "Oculus",
+        "ability": "Infiltrates(Fang Pi Clang|Huracan|Pussycats|Tolvack|Vortex): Rev.: -5 Opp. Pow., Min 1",
+        "bonus": "Infiltrated"
       }
     },
     {
       "source": "https://www.urban-rivals.com/game/characters/?id_perso=2584",
       "name": "Dark Drakorah",
-      "result": "rejected",
-      "reason": "Unsupported effect: 'Fatal Killshot'",
-      "record": {
-        "ability": "Fatal Killshot",
-        "bonus": "Infiltrated",
-        "clan": "Oculus",
-        "damage": 6,
+      "result": "existing",
+      "card": {
         "name": "Dark Drakorah",
         "power": 9,
+        "damage": 6,
         "stars": 5,
-        "url": "https://www.urban-rivals.com/game/characters/?id_perso=2584"
+        "clan": "Oculus",
+        "ability": "Infiltrates(GHEIST|GhosTown|Raptors|Zenith): Fatal Killshot",
+        "bonus": "Infiltrated"
       }
     },
     {
@@ -34438,17 +34410,15 @@
     {
       "source": "https://www.urban-rivals.com/game/characters/?id_perso=2439",
       "name": "Dark Dakota",
-      "result": "rejected",
-      "reason": "Infiltrates requires its official clan list",
-      "record": {
-        "ability": "Killshot: Regen 1, Max. 15",
-        "bonus": "Infiltrated",
-        "clan": "Oculus",
-        "damage": 2,
+      "result": "existing",
+      "card": {
         "name": "Dark Dakota",
         "power": 8,
+        "damage": 2,
         "stars": 2,
-        "url": "https://www.urban-rivals.com/game/characters/?id_perso=2439"
+        "clan": "Oculus",
+        "ability": "Infiltrates(Frozn|GhosTown|Hive|Oblivion|Tolvack): Killshot: Regen 1, Max. 15",
+        "bonus": "Infiltrated"
       }
     },
     {
@@ -34754,17 +34724,15 @@
     {
       "source": "https://www.urban-rivals.com/game/characters/?id_perso=2225",
       "name": "Dark Eloxia",
-      "result": "rejected",
-      "reason": "Infiltrates requires its official clan list",
-      "record": {
-        "ability": "Toxin 2, Min 0",
-        "bonus": "Infiltrated",
-        "clan": "Oculus",
-        "damage": 1,
+      "result": "existing",
+      "card": {
         "name": "Dark Eloxia",
         "power": 9,
+        "damage": 1,
         "stars": 3,
-        "url": "https://www.urban-rivals.com/game/characters/?id_perso=2225"
+        "clan": "Oculus",
+        "ability": "Infiltrates(Paradox|Raptors|Riots|Skeelz|Tolvack): Toxin 2, Min 0",
+        "bonus": "Infiltrated"
       }
     },
     {

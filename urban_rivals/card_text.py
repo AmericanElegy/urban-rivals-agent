@@ -26,14 +26,16 @@ def _pages():
 
 
 def _clan_list(raw):
-    parts = re.split(r",\s*|\s+or\s+|\s+and\s+|\s*&\s*", raw.strip())
+    parts = re.split(r",\s*(?:or\s+)?|\s+or\s+|\s+and\s+|\s*&\s*", raw.strip())
     return tuple(p.strip() for p in parts if p.strip())
 
 
 _PATTERNS = {
     "versus": re.compile(r"if there's an? (.+?) in your opponent's hand", re.I),
     "after": re.compile(r"played an? (.+?) character in the previous round", re.I),
-    "infiltrates": re.compile(r"only activates if .+? infiltrates (.+?)\.", re.I),
+    # Both word orders appear: "only activates if X infiltrates A, B" and
+    # "activates only if he infiltrates the A, B, or C clans."
+    "infiltrates": re.compile(r"(?:only activates|activates only) if .+? infiltrates (?:the )?(.+?)(?: clans?)?\.", re.I),
 }
 
 

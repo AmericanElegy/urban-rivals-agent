@@ -16,7 +16,7 @@ from pathlib import Path
 import re
 from functools import lru_cache
 
-ENGINE_REVISION = "persistent-suite-v2"
+ENGINE_REVISION = "persistent-suite-v3"
 
 OLD_CONDITIONS = {"always", "courage", "reprisal", "confidence", "revenge", "defeat",
                   "victory or defeat", "day", "night", "unison", "disunion", "symmetry",
@@ -28,9 +28,13 @@ MULTIPLIERS = {"none", "support", "brawl", "growth", "degrowth", "equalizer", "o
 PERSISTENT = {"poison": ("life", "poison", False), "toxin": ("life", "poison", True),
               "corrosion": ("life", "poison", False), "combust": ("both", "combust", False),
               "mindwipe": ("both", "mindwipe", True), "heal": ("life", "heal", False),
-              "regen": ("life", "regen", True), "dope": ("pillz", "dope", True),
+              "regen": ("life", "heal", True), "dope": ("pillz", "dope", True),
+              # Official: "If two heal or regens are applied, the second will
+              # replace the first", so Regen shares Heal's slot. Repair is a
+              # Regen of Life AND Pillz.
+              "repair": ("both", "repair", True),
               "consume": ("pillz", "consume", True)}
-POST_ROUND = {"life", "pillz", "recover_pillz"} | set(PERSISTENT)
+POST_ROUND = {"life", "pillz", "recover_pillz", "ko"} | set(PERSISTENT)
 STATS = {"power", "damage", "attack", "life", "pillz", "stop_ability",
          "protect_power", "protect_damage", "protect_attack",
          "protect_ability", "protect_bonus", "exchange_power",
@@ -38,7 +42,10 @@ STATS = {"power", "damage", "attack", "life", "pillz", "stop_ability",
          "cancel_power", "cancel_damage", "cancel_attack", "cancel_life", "cancel_pillz",
          "copy_ability", "copy_bonus", "copy_power",
          "copy_damage", "recover_pillz", "impose_power", "impose_damage",
-         "infiltrated", "cancel_leader"} | set(PERSISTENT)
+         "infiltrated", "cancel_leader", "ko", "tie_break", "bypass", "unconditional",
+         "counter_attack"} | set(PERSISTENT)
+# Deck-wide passives: active while the card is anywhere in its owner's deck.
+PASSIVES = {"tie_break", "bypass", "unconditional"}
 # Gates evaluated only after attack is known; restricted to post-round effects.
 LATE_GATES = {"killshot", "perfect"}
 SIMPLE_GATES = {"stop", "killshot", "perfect", "reanimate", "team"}
@@ -120,6 +127,8 @@ _ABBREVIATIONS = (
     (r"\bRec\.", "Recover"),
     (r"\bProt(?:ect|ec)?\.\s*:?\s*", "Protection: "),
     (r"\bPow\s*/\s*Dam\.?", "Power And Damage"),
+    (r"\bPow\.?\s*/\s*(?=(?:Life|Pillz)\s+(?:Lost|Left))", "Power Per "),
+    (r"\bBonus\s+Protection\b", "Protection: Bonus"),
     (r"\bPow\.?(?=\s|,|$)", "Power"),
     (r"\b(?:Dmg|Dam)\.?(?=\s|,|$)", "Damage"),
     (r"\b(?:Atk|Att)\.?(?=\s|,|$)", "Attack"),
@@ -290,6 +299,25 @@ def _parse_body(text, condition, multiplier, threshold, chained=False):
     match = re.fullmatch(r"(Power|Damage)\s+Impose", text, re.I)
     if match:
         return (Effect("impose_" + match[1].lower(), 0),)
+    # Official per-card descriptions (data/card_reference.json):
+    # Perfection / Sinister Symmetry / Fatal Killshot win the match by KO on a
+    # Perfect / Symmetry / Killshot victory.
+    ko = {"perfection": ("always", "perfect"), "sinister symmetry": ("symmetry", None),
+          "fatal killshot": ("always", "killshot")}.get(text.lower())
+    if ko:
+        return (Effect("ko", 0, True, condition=ko[0], gates=(ko[1],) if ko[1] else ()),)
+    passive = {"tie-break": "tie_break", "bypass": "bypass",
+               "remove ability conditions": "unconditional",
+               "counter-attack": "counter_attack"}.get(text.lower())
+    if passive:
+        return (Effect(passive, 0),)
+    # Corrupt: win or lose, the card's own player loses X Life (Min).
+    match = re.fullmatch(r"Corrupt\s+(\d+),?\s*Min\s*(\d+)", text, re.I)
+    if match:
+        return (Effect("life", -int(match[1]), minimum=int(match[2]), condition="victory or defeat"),)
+    match = re.fullmatch(r"Repair\s+(\d+),?\s*Max\s*(\d+)", text, re.I)
+    if match:
+        return (Effect("repair", int(match[1]), maximum=int(match[2])),)
     if re.fullmatch(r"Infiltrated", text, re.I):
         return (Effect("infiltrated", 0),)
     if re.fullmatch(r"Cancel\s+Leader", text, re.I):
@@ -571,7 +599,8 @@ def _card_effects(state, side, card_index):
     card = p.hand[card_index]
     clans = effective_clans(p.hand)
     mine = clans[card_index]
-    bonus_on = sum(c == mine for c in clans) >= 2
+    bypass = any(e.stat == "bypass" for c in p.hand for e in c.ability)
+    bonus_on = bypass or sum(c == mine for c in clans) >= 2
     bonus = card.bonus
     if any(e.stat == "infiltrated" for e in bonus):
         if mine == "Oculus":
@@ -584,7 +613,7 @@ def _card_effects(state, side, card_index):
     leaders = [c for c in p.hand if c.clan == "Leader"]
     leaders_cancelled = len(leaders) > 1 and any(
         e.stat == "cancel_leader" for c in leaders for e in c.bonus)
-    ability = card.ability
+    ability = tuple(e for e in card.ability if e.stat not in PASSIVES)
     if card.clan == "Leader" and leaders_cancelled:
         ability = ()
     # Team abilities: every character of the team receives them.
@@ -639,7 +668,10 @@ def resolve(state: State, first: Move, second: Move) -> State:
             if g.startswith("infiltrates:"):
                 return eff_clans[side] in g[12:].split("|")
             return conditions[g]
+        unconditional = any(e.stat == "unconditional" for c in p.hand for e in c.ability)
         def enabled(e):
+            if unconditional and e.condition in {"courage", "reprisal", "confidence", "revenge"}:
+                return all(gate_ok(g) for g in e.gates)
             if state.day is None and (e.condition in {"day", "night"} or {"day", "night"} & set(e.gates)):
                 raise ValueError("Day/Night effects require the observed game clock")
             # Bets count the attack allocation plus its free pill, not Fury's
@@ -765,7 +797,9 @@ def resolve(state: State, first: Move, second: Move) -> State:
     attack = [max(0, stat(i, "attack", power[i] * (m.pillz + 1))) for i, m in enumerate(moves)]
     tune_out = any(e.stat == "tune_out" for row in active for e in row)
     contest = [m.pillz + 1 for m in moves] if tune_out else attack
-    winner = max(range(2), key=lambda i: (contest[i], -cards[i].stars, i == state.leader))
+    ties = [any(e.stat == "tie_break" for c in p.hand for e in c.ability) for p in state.players]
+    tie = [ties[i] and not ties[1-i] for i in range(2)]
+    winner = max(range(2), key=lambda i: (contest[i], tie[i], -cards[i].stars, i == state.leader))
     killshot = [attack[i] >= 2 * attack[1-i] for i in range(2)]
     # Official Perfect pillz: one pill fewer would have lost the round.
     perfect = [winner == i and contest[i] - contest[1-i] < (1 if tune_out else max(1, power[i]))
@@ -787,6 +821,9 @@ def resolve(state: State, first: Move, second: Move) -> State:
     if life[loser] == 0 and any(e.stat == "life" and "reanimate" in e.gates and triggered(loser, e)
                                 for e in active[loser]):
         life[loser] = 1
+    # A KO by damage is final: other Life gains don't bring the player back
+    # (official Reanimate/Limitless texts single those out as exceptions).
+    knocked = [life[i] == 0 for i in range(2)]
     installs = []
     for owner in range(2):
         for e in active[owner]:
@@ -808,16 +845,23 @@ def resolve(state: State, first: Move, second: Move) -> State:
                 for target in targets:
                     pillz[target]+=max(e.minimum,(moves[target].pillz+1)*e.amount//e.divisor)
                 continue
+            if e.stat == "ko":
+                for target in targets:
+                    life[target] = 0
+                    knocked[target] = True
+                continue
             if e.multiplier=="damage_dealt":
                 e=replace(e,amount=e.amount*damage,multiplier="none")
             values = life if e.stat == "life" else pillz
             for target in targets:
+                if e.stat == "life" and knocked[target] and e.amount > 0:
+                    continue
                 values[target] = max(0, _modify(values[target], e))
     # Running effects: those already active tick first, unless replaced by an
     # immediate effect (Toxin/Regen/Dope/Consume/Mindwipe tick this round). A
     # Cancel Opp. Life/Pillz Modif. silences the opponent's ticks this round.
     def tick(target, p):
-        if p.life and "life" not in cancelled[p.owner]:
+        if p.life and "life" not in cancelled[p.owner] and not (knocked[target] and p.life > 0):
             life[target] = max(0, _bounded(life[target], p.life, p.minimum, p.maximum))
         if p.pillz and "pillz" not in cancelled[p.owner]:
             pillz[target] = max(0, _bounded(pillz[target], p.pillz, p.minimum, p.maximum))

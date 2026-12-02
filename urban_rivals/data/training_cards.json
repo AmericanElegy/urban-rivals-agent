@@ -22278,6 +22278,150 @@
       "clan": "Oculus",
       "ability": "Infiltrates(La Junta|Piranas|Riots|Tolvack|Ulu Watu): +1 Pillz And Life",
       "bonus": "Infiltrated"
+    },
+    {
+      "name": "Nega D Ld",
+      "power": 8,
+      "damage": 8,
+      "stars": 5,
+      "clan": "Uppers",
+      "ability": "Corrupt 2 Min. 5",
+      "bonus": "-10 Opp Attack, Min 3"
+    },
+    {
+      "name": "Lydia",
+      "power": 7,
+      "damage": 4,
+      "stars": 3,
+      "clan": "Uppers",
+      "ability": "Courage: Bonus Protection",
+      "bonus": "-10 Opp Attack, Min 3"
+    },
+    {
+      "name": "Wilo Ld",
+      "power": 6,
+      "damage": 2,
+      "stars": 2,
+      "clan": "Dominion",
+      "ability": "Repair 1, Max. 14",
+      "bonus": "Growth: -1 Opp Power, Min 4"
+    },
+    {
+      "name": "Karkass Cr",
+      "power": 9,
+      "damage": 6,
+      "stars": 5,
+      "clan": "Nightmare",
+      "ability": "Sinister Symmetry",
+      "bonus": "Stop Opp. Bonus"
+    },
+    {
+      "name": "Glibon Cr",
+      "power": 9,
+      "damage": 9,
+      "stars": 5,
+      "clan": "Sakrohm",
+      "ability": "Perfection",
+      "bonus": "-8 Opp Attack, Min 3"
+    },
+    {
+      "name": "Mighty Kyrioz",
+      "power": 9,
+      "damage": 7,
+      "stars": 5,
+      "clan": "Zenith",
+      "ability": "Asymmetry: Repair 1, Max. 19",
+      "bonus": "Bet > 3 Pillz: +3 Life"
+    },
+    {
+      "name": "Memento",
+      "power": 9,
+      "damage": 9,
+      "stars": 5,
+      "clan": "Leader",
+      "ability": "Remove Ability Conditions",
+      "bonus": "Cancel Leader"
+    },
+    {
+      "name": "Robert Cobb",
+      "power": 9,
+      "damage": 8,
+      "stars": 5,
+      "clan": "Leader",
+      "ability": "Bypass",
+      "bonus": "Cancel Leader"
+    },
+    {
+      "name": "Solomon",
+      "power": 8,
+      "damage": 6,
+      "stars": 5,
+      "clan": "Leader",
+      "ability": "Tie-break",
+      "bonus": "Cancel Leader"
+    },
+    {
+      "name": "Ashigaru",
+      "power": 9,
+      "damage": 6,
+      "stars": 5,
+      "clan": "Leader",
+      "ability": "Counter-attack",
+      "bonus": "Cancel Leader"
+    },
+    {
+      "name": "Wachtmann",
+      "power": 8,
+      "damage": 6,
+      "stars": 5,
+      "clan": "Oculus",
+      "ability": "Infiltrates(Frozn|Jungo|Komboka|Roots|Ulu Watu|Zenith): +1 Pow./ Life Lost Max. 15",
+      "bonus": "Infiltrated"
+    },
+    {
+      "name": "Urbex",
+      "power": 9,
+      "damage": 7,
+      "stars": 5,
+      "clan": "Oculus",
+      "ability": "Infiltrates(Bangers|Junkz|Montana|Pussycats|Tolvack|Uppers): Growth: Dope 1, Max. 20",
+      "bonus": "Infiltrated"
+    },
+    {
+      "name": "Dark Kerozinn",
+      "power": 8,
+      "damage": 6,
+      "stars": 5,
+      "clan": "Oculus",
+      "ability": "Infiltrates(Fang Pi Clang|Huracan|Pussycats|Tolvack|Vortex): Rev.: -5 Opp. Pow., Min 1",
+      "bonus": "Infiltrated"
+    },
+    {
+      "name": "Dark Drakorah",
+      "power": 9,
+      "damage": 6,
+      "stars": 5,
+      "clan": "Oculus",
+      "ability": "Infiltrates(GHEIST|GhosTown|Raptors|Zenith): Fatal Killshot",
+      "bonus": "Infiltrated"
+    },
+    {
+      "name": "Dark Dakota",
+      "power": 8,
+      "damage": 2,
+      "stars": 2,
+      "clan": "Oculus",
+      "ability": "Infiltrates(Frozn|GhosTown|Hive|Oblivion|Tolvack): Killshot: Regen 1, Max. 15",
+      "bonus": "Infiltrated"
+    },
+    {
+      "name": "Dark Eloxia",
+      "power": 9,
+      "damage": 1,
+      "stars": 3,
+      "clan": "Oculus",
+      "ability": "Infiltrates(Paradox|Raptors|Riots|Skeelz|Tolvack): Toxin 2, Min 0",
+      "bonus": "Infiltrated"
     }
   ]
 }
