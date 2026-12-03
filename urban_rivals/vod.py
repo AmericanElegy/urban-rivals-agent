@@ -819,6 +819,11 @@ class ModernReader(CanvasReader):
     def turn_seconds(self, image):
         if self.top_banner:
             return self._top()[1]
+        # The banner stays centred on the window while the board can sit off
+        # centre (part 61), so take the clock from the wide banner read.
+        clock = re.search(r"\d\d:\d\d", self.banner(image))
+        if clock and parse_timer(clock[0]) is not None:
+            return parse_timer(clock[0])
         # The clock is part of the banner, which the canvas fit already
         # scales; never let it reset the calibrated HUD scale.
         return parse_timer(self.precise_text(image, (.62, .46, .74, .55), .8))
