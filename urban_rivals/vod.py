@@ -370,12 +370,14 @@ class WorldReader(CanvasReader):
         return "fight" in normalize(self.text(image, (0, .40, 1, .78), .7))
 
     def result(self, image):
-        """'victory' / 'defeat' on the match-end screen, else None."""
-        text = normalize(self.text(image, self.RESULT_BOX, .7))
-        if "victory" in text:
-            return "victory"
-        if "defeat" in text:
-            return "defeat"
+        """'victory' / 'defeat' on the match-end screen, else None.
+
+        Only a word on its own counts: card abilities such as "Defeat: +2
+        Life" are on screen all match long."""
+        for text, _, _ in self.ocr.tokens(image, self.RESULT_BOX, .7):
+            word = normalize(text)
+            if word in ("victory", "defeat"):
+                return word
         return None
 
 
@@ -715,11 +717,20 @@ class ModernReader(CanvasReader):
         return super().stake_open(image)
 
     def result(self, image):
-        text = normalize(self.text(image, (0, 0, 1, 1), .7))
-        if "victory" in text:
-            return "victory"
-        if "defeat" in text:
-            return "defeat"
+        """'victory' / 'defeat' as the match-end title, else None.
+
+        Read off the whole frame (the title can sit above the fitted
+        board). Only a large word on its own counts: card abilities such as
+        "Defeat: +2 Life" are on screen all match long, in small print."""
+        if self.frame is None:
+            words = [(normalize(t), 1.0) for t, _, _ in self.ocr.tokens(image, (0, 0, 1, 1), .7)]
+        else:
+            height = self.frame.shape[0]
+            words = [(normalize(text), (max(p[1] for p in points) - min(p[1] for p in points)) / height)
+                     for points, text, score in _full_ocr(self.ocr, self.frame) if float(score) >= .7]
+        for word, size in words:
+            if word in ("victory", "defeat") and size >= .06:
+                return word
         return None
 
 

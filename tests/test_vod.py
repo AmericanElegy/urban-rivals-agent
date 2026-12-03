@@ -5,7 +5,8 @@ part 36" (older "Urban Rivals World" client, 1280x606). modern_overlay_r1.png
 is a 1280x720 frame of the newer client from a Mini__Macho stream, with the
 webcam/chat column blacked out. modern_frame_hud.png is a 1036x720 frame from
 Simple_dead part 71 (newer client, HUD at the window edges, outside the
-board), with the middle blacked out. Not video files.
+board), with the middle blacked out. modern_card_defeat_text.jpg and
+modern_victory.jpg are frames from part 60. Not video files.
 """
 import json
 import tempfile
@@ -136,6 +137,11 @@ class ModernFrameTests(unittest.TestCase):
         reader.frame_hud = True
         self.assertEqual(reader.read_resources(None),
                          {"opponent_life": 8, "opponent_pillz": 9, "our_life": 11, "our_pillz": 6})
+        # The ability "Defeat: +2 Life" is not the match result; the title is.
+        reader.frame = load("modern_card_defeat_text.jpg")
+        self.assertIsNone(reader.result(None))
+        reader.frame = load("modern_victory.jpg")
+        self.assertEqual(reader.result(None), "victory")
         # Without exactly one heart per row there is nothing to read.
         blank = frame.copy()
         blank[:40] = 0
