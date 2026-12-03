@@ -106,6 +106,12 @@ class WorldFrameTests(unittest.TestCase):
         self.assertEqual(board.spent, ((None, None, None, 3), (None, 3, None, None)))
         self.assertEqual([(p.life, p.pillz) for p in board.state.players], [(14, 8), (12, 9)])
 
+    def test_life_digits_beside_heart(self):
+        """Opponent life 12: the digit-mask reader took the heart's strokes and
+        read 17 in every frame of this round."""
+        self.assertEqual(self.reader.read_resources(self.image("vod_life_beside_heart.png")),
+                         {"our_life": 14, "opponent_life": 12, "our_pillz": 8, "opponent_pillz": 9})
+
     def test_stake_panel_and_result_screens(self):
         self.assertTrue(self.reader.stake_open(self.image("vod_stake_panel.png")))
         self.assertFalse(self.reader.stake_open(self.image("vod_r1_lead.png")))

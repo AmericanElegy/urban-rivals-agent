@@ -301,7 +301,23 @@ class WorldReader(CanvasReader):
         return parse_timer(self.precise_text(image, self.TIMER_BOX, .7))
 
     def read_resources(self, image):
-        resources = self._read_resources(image, 0)
+        """Life/pillz from the name bars. Plain text OCR on a slightly wider box
+        reads these reliably; the digit-mask reader picked strokes of the
+        heart icon beside them and turned "12" into "17"."""
+        from collections import Counter
+        resources = {}
+        for name, (x1, y1, x2, y2), _, _ in self.RESOURCE_BOXES:
+            # One read depends on the exact crop ("11" read "17" in one of
+            # five); require a majority of five crops to agree.
+            votes = Counter()
+            for left, right in ((.02, .025), (.01, .025), (.02, .015), (.03, .03), (.005, .02)):
+                digits = re.findall(r"\d{1,2}", self.text(image, (x1 - left, y1 - .005, x2 + right, y2 + .005), .5))
+                if len(digits) == 1:
+                    votes[int(digits[0])] += 1
+            value, count = votes.most_common(1)[0] if votes else (None, 0)
+            if count < 3:
+                raise RecognitionError(f"{name}: no majority read {dict(votes)}")
+            resources[name] = value
         # A digit fused with the heart icon reads "121": no match gets there.
         if any(not 0 <= v <= 50 for v in resources.values()):
             raise RecognitionError(f"Implausible life/pillz: {resources}")
@@ -458,7 +474,11 @@ class VodScanner:
                 self.rounds += 1
                 if self.debug_dir is not None:
                     self.debug_dir.mkdir(parents=True, exist_ok=True)
-                    image.save(self.debug_dir / f"{Path(self.recorder.source).stem[:40]}_{t:07.1f}_r{entry['round']}.png")
+                    stem = Path(self.recorder.source).stem
+                    if len(stem) > 60:
+                        # Keep both ends: stream names often differ only in "part NN".
+                        stem = stem[:25] + "~" + stem[-30:]
+                    image.save(self.debug_dir / f"{stem}_{t:07.1f}_r{entry['round']}.png")
         if self.state is None or board.state.round >= self.state.round:
             self.state = board.state
         self.dense = False
