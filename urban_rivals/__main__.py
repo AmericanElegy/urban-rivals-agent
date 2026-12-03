@@ -16,7 +16,7 @@ def sample(advice, rng):
 def main():
     parser = argparse.ArgumentParser(description="Urban Rivals local strategy agent")
     parser.add_argument("command", choices=("advise", "simulate", "serve", "inspect", "replay", "verify-match", "verify-log", "coverage", "reference",
-                                                 "selfplay", "train-value", "arena", "vod", "vod-stats"))
+                                                 "selfplay", "train-value", "arena", "vod", "vod-stats", "human-policy"))
     parser.add_argument("state", nargs="?", help="State JSON, canvas PNG, or manifest for the selected command")
     parser.add_argument("--side", type=int, choices=(0, 1), default=0)
     parser.add_argument("--observed-card", type=int)
@@ -38,6 +38,28 @@ def main():
     parser.add_argument("--client", default="auto", choices=("auto", "world", "modern"), help="vod: which web client the video shows")
     args = parser.parse_args()
     try:
+        if args.command=="human-policy":
+            # python -m urban_rivals human-policy [rows.jsonl]: fit the rollout
+            # policy to real opponents; saved only if it predicts held-out
+            # matches better than the default rollouts (use: UR_AGENT_ROLLOUT=human).
+            from . import human_policy
+            from .recorder import load_rounds
+            rows=load_rounds(args.state or Path("local") / "matches.jsonl")
+            result=human_policy.compare(rows)
+            human,base=result["human"],result["rollout"]
+            print(f"held out {result['test_matches']} of {result['train_matches']+result['test_matches']} matches, "
+                  f"{human['moves']} moves ({human['card_moves']} with known card choice)")
+            print(f"  mean log-likelihood  card: human {human['card']:.3f}  rollouts {base['card']:.3f}")
+            print(f"                       bid:  human {human['bid']:.3f}  rollouts {base['bid']:.3f}")
+            better=human["card"]>base["card"] and human["bid"]>base["bid"]
+            if better:
+                model=human_policy.fit(rows)
+                human_policy.save(model)
+                print(f"saved {human_policy.DEFAULT_PATH} (fitted on {model['rows']} moves); "
+                      "set UR_AGENT_ROLLOUT=human to use it")
+            else:
+                print("not saved: it does not predict real moves better than the default rollouts")
+            return
         if args.command=="vod-stats":
             # python -m urban_rivals vod-stats [rows.jsonl]: how real players bid.
             from .human_stats import report

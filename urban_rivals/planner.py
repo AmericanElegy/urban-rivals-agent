@@ -32,8 +32,31 @@ def _final(state: State) -> float:
     return 1.0 if a.life > b.life else 0.0 if a.life < b.life else 0.5
 
 
+_HUMAN_POLICY: list = []
+
+
+def _human_policy():
+    """The fitted human rollout policy when UR_AGENT_ROLLOUT=human, else None.
+
+    Off by default: `python -m urban_rivals human-policy` saves a model only
+    when it predicts held-out real moves better than rollout_move."""
+    # rollout_move runs hundreds of thousands of times per plan, and reading
+    # os.environ is slow on Windows: decide once per process.
+    if not _HUMAN_POLICY:
+        model = None
+        if os.environ.get("UR_AGENT_ROLLOUT") == "human":
+            from . import human_policy
+            model = human_policy.load()
+        _HUMAN_POLICY.append(model)
+    return _HUMAN_POLICY[0]
+
+
 def rollout_move(rng: random.Random, state: State, side: int) -> Move:
     """A plausible, non-strategic move: random card, pillz paced over the rounds left."""
+    model = _human_policy()
+    if model is not None:
+        from .human_policy import sample
+        return sample(model, rng, state, side)
     p = state.players[side]
     cards = [i for i in range(len(p.hand)) if i not in p.used]
     card = rng.choice(cards)

@@ -71,6 +71,7 @@ class MatchRecorder:
             "type": "round", "time": time.time(), "match": match_id, "mode": mode,
             "round": before.round, "we_led": before.leader == 0, "day": before.day,
             "hands": [[_card(c) for c in p.hand] for p in before.players],
+            "used": [list(p.used) for p in before.players],
             "before": _resources(before), "after": _resources(after),
             "played": [ours_i, theirs_i], "pillz": [ours_p, theirs_p], "fury": list(fury),
             "winner": None if won is None else (0 if won else 1),
