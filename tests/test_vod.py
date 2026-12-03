@@ -74,6 +74,15 @@ class WorldFrameTests(unittest.TestCase):
         quest = state.players[0].hand[1]
         self.assertEqual((quest.power, quest.damage, quest.stars), (8, 2, 2))
 
+    def test_large_lead_with_hidden_top_bracket(self):
+        """Dark Dalhia leads drawn ~1.2x with only three brackets visible."""
+        self.reader.initial_hand = None
+        board = self.reader.board(self.image("vod_r1_big_lead.png"), allow_mid_match=True)
+        self.assertIsNotNone(board)
+        self.assertEqual((board.state.leader, board.observed_card), (1, 1))
+        self.assertEqual([(c.name, c.power, c.damage, c.stars) for c in board.state.players[1].hand],
+                         [("Marina", 7, 5, 4), ("Dark Dalhia", 8, 5, 4), ("Nox Ld", 8, 4, 4), ("Zalindra", 8, 2, 2)])
+
     def test_round_three_played_cards_and_pillz(self):
         """Read after round 1, as the scanner does: our Quest is lifted by the
         mouse, so its identity comes from the round-1 read."""
@@ -86,6 +95,16 @@ class WorldFrameTests(unittest.TestCase):
         self.assertEqual(board.spent, ((None, None, 0, 7), (3, None, 0, None)))
         self.assertEqual([p.life for p in board.state.players], [16, 8])
         self.assertEqual((board.state.leader, board.observed_card), (1, 3))
+
+    def test_pill_marker_under_trophy(self):
+        """Our won Quest shows a trophy over its "x4"; the digit-only fallback
+        used to read 1 here (0 pillz instead of 3)."""
+        self.reader.initial_hand = None
+        board = self.reader.board(self.image("vod_r2_trophy.png"), allow_mid_match=True)
+        self.assertIsNotNone(board)
+        self.assertEqual(board.state.round, 2)
+        self.assertEqual(board.spent, ((None, None, None, 3), (None, 3, None, None)))
+        self.assertEqual([(p.life, p.pillz) for p in board.state.players], [(14, 8), (12, 9)])
 
     def test_stake_panel_and_result_screens(self):
         self.assertTrue(self.reader.stake_open(self.image("vod_stake_panel.png")))
@@ -110,13 +129,22 @@ class FakeReader:
     def __init__(self, script):
         self.script = list(script)
         self.current = None
+        self.read_this_frame = False
+
+    def next_frame(self):
+        if not self.read_this_frame and self.script:
+            self.script.pop(0)          # the scanner skipped this frame
+        self.read_this_frame = False
 
     def board(self, image, previous=None, submitted=None, allow_mid_match=False):
+        self.read_this_frame = True
         self.current = self.script.pop(0)
         return self.current if isinstance(self.current, Board) else None
 
     def banner(self, image):
-        return "ROUND 1 / 4 YOUR TURN" if isinstance(self.current, Board) else ""
+        # Called before and after board() for the same frame.
+        item = self.current if self.read_this_frame else (self.script[0] if self.script else None)
+        return f"ROUND {item.state.round} / 4 YOUR TURN" if isinstance(item, Board) else ""
 
     def stake_open(self, image):
         return False
@@ -135,6 +163,7 @@ class ScannerTests(unittest.TestCase):
             frame = np.zeros((36, 64, 3), np.uint8)
             for i in range(len(script)):
                 scanner.frame(frame, 10.0 + i / 2)
+                scanner.reader.next_frame()
             lines = [json.loads(l) for l in out.read_text().splitlines()] if out.exists() else []
         return lines
 
@@ -142,7 +171,8 @@ class ScannerTests(unittest.TestCase):
         after = resolve(START, Move(0, 3), Move(2, 4))
         first = Board(START, None, 60, ((None,) * 4, (None,) * 4))
         second = Board(after, 0, 60, ((3, None, None, None), (None, None, 4, None)))
-        rows = self.run_script([first, first, second, None, second, second, "victory"])
+        # The result screen stays up for seconds; it is checked every 2 s.
+        rows = self.run_script([first, first, second, None, second, second] + ["victory"] * 4)
         self.assertEqual([r["type"] for r in rows], ["round", "result"])
         self.assertEqual(rows[0]["played"], [0, 2])
         self.assertEqual(rows[0]["pillz"], [3, 4])
@@ -160,7 +190,7 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(rows, [])
 
     def test_result_without_a_read_match_is_not_recorded(self):
-        self.assertEqual(self.run_script(["defeat", None]), [])
+        self.assertEqual(self.run_script(["defeat"] * 5 + [None]), [])
 
 
 if __name__ == "__main__":

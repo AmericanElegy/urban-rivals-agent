@@ -127,7 +127,18 @@ class WorldReader(CanvasReader):
         self._banner = (image, text)
         return text
 
+    def _turn_text_drawn(self, image) -> bool:
+        """Cheap pre-check: "YOUR TURN" is bright white text (about 6% of its
+        box); with no white pixels there, skip the OCR."""
+        import numpy as np
+        w, h = image.size
+        x1, y1, x2, y2 = self.TURN_BOX
+        p = np.asarray(image.crop((int(x1 * w), int(y1 * h), int(x2 * w), int(y2 * h))).convert("RGB"))
+        return (p.min(axis=2) > 200).mean() > .02
+
     def _read_banner(self, image):
+        if not self._turn_text_drawn(image):
+            return ""
         turn = normalize(self.text(image, self.TURN_BOX, .7))
         if "yourturn" not in turn:
             return ""
@@ -139,47 +150,93 @@ class WorldReader(CanvasReader):
             return "YOUR TURN"
         return f"ROUND {digit} / 4 YOUR TURN"
 
-    # A revealed opponent lead is drawn ~12% larger with yellow corner
-    # brackets instead of the newer client's white selection disc.
-    LEAD_SCALE = 1.12
+    # A revealed opponent lead is drawn 10-20% larger (it pulses) with small
+    # yellow corner brackets instead of the newer client's white selection
+    # disc. Brackets are located individually; any left/right pair at the top
+    # or bottom fixes the card's frame, and it is shrunk back to rest.
     CARD_DX, CARD_HALF_W = .0055, .070          # opponent card centre offset, half width
     CARD_CY, CARD_HALF_H = .272, .1815          # opponent card centre y, half height
+    BRACKET_ASPECT = 1.41                       # bracket frame height / width
+    BRACKET_INSET = (.034, .019)                # bracket frame -> card edge, per side
 
     @staticmethod
-    def _yellow(pixels, box):
-        w, h = pixels.shape[1], pixels.shape[0]
-        x1, y1, x2, y2 = box
-        p = pixels[int(y1 * h):int(y2 * h), int(x1 * w):int(x2 * w)].astype("int16")
-        return int(((p[..., 0] > 190) & (p[..., 1] > 140) & (p[..., 2] < 70)).sum())
+    def _brackets(image):
+        """Centres and boxes of bracket-shaped yellow blobs on the opponent row."""
+        import cv2
+        import numpy as np
+        p = np.asarray(image.convert("RGB")).astype("int16")
+        h, w = p.shape[:2]
+        r, g, b = p[..., 0], p[..., 1], p[..., 2]
+        mask = ((r > 170) & (g > 100) & (b < 90) & (r > g)).astype("uint8")[:int(.54 * h)]
+        count, _, stats, _ = cv2.connectedComponentsWithStats(mask)
+        found = []
+        unit = w / 1318
+        for x, y, bw, bh, area in stats[1:]:
+            # Half-filled L-shaped triangles ~12-17 px; skips stars (smaller),
+            # title bars (wider) and the HUD icons at the top right.
+            if (55 * unit * unit <= area <= 260 * unit * unit and 10 * unit <= min(bw, bh)
+                    and max(bw, bh) <= 22 * unit and .3 <= area / (bw * bh) <= .65
+                    and .1 * w < x < .9 * w):
+                found.append((x / w, y / h, (x + bw) / w, (y + bh) / h))
+        return found
+
+    def lead_rects(self, image):
+        """{slot: (left, top, right, bottom)} of bracket frames, as fractions."""
+        blobs = self._brackets(image)
+        rects = {}
+        for i, x in enumerate(self.CENTERS):
+            cx = x + self.CARD_DX
+            corner = {}
+            for box in blobs:
+                bx, by = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+                side = "l" if cx - .12 <= bx <= cx - .05 else "r" if cx + .05 <= bx <= cx + .12 else None
+                zone = "t" if by < .15 else "b" if .40 <= by <= .53 else None
+                if side and zone:
+                    corner.setdefault(zone + side, []).append(box)
+            pairs = [z for z in "bt" if corner.get(z + "l") and corner.get(z + "r")]
+            if not pairs:
+                continue
+            zone = pairs[0]
+            left = min(b[0] for b in corner[zone + "l"])
+            right = max(b[2] for b in corner[zone + "r"])
+            height = (right - left) * self.BRACKET_ASPECT * image.size[0] / image.size[1]
+            tops = corner.get("tl", []) + corner.get("tr", [])
+            bottoms = corner.get("bl", []) + corner.get("br", [])
+            top = min(b[1] for b in tops) if tops else None
+            bottom = max(b[3] for b in bottoms) if bottoms else None
+            if top is None:
+                top = bottom - height
+            if bottom is None:
+                bottom = top + height
+            # Larger than a resting card, and not absurdly so.
+            if 1.02 <= (right - left) / (2 * self.CARD_HALF_W) <= 1.45:
+                rects[i] = (left, top, right, bottom)
+        return rects
 
     def lead_slots(self, image):
         """Opponent slots framed by the yellow lead brackets."""
-        import numpy as np
-        pixels = np.asarray(image.convert("RGB"))
-        found = []
-        for i, x in enumerate(self.CENTERS):
-            top_left = self._yellow(pixels, (x - .09, .05, x - .06, .095))
-            top_right = self._yellow(pixels, (x + .06, .05, x + .095, .095))
-            bottom_right = self._yellow(pixels, (x + .06, .445, x + .095, .50))
-            if top_left >= 30 and max(top_right, bottom_right) >= 30:
-                found.append(i)
-        return found
+        return sorted(self.lead_rects(image))
 
-    def unraise(self, image, slots):
+    def unraise(self, image, rects):
         """Shrink enlarged lead cards back to the resting size the reader expects."""
         from PIL import Image
-        if not slots:
+        if not rects:
             return image
         image = image.copy()
         w, h = image.size
-        for i in slots:
+        ix, iy = self.BRACKET_INSET
+        for i, (left, top, right, bottom) in rects.items():
             cx = self.CENTERS[i] + self.CARD_DX
             dst = (int((cx - self.CARD_HALF_W) * w), int((self.CARD_CY - self.CARD_HALF_H) * h),
                    int((cx + self.CARD_HALF_W) * w), int((self.CARD_CY + self.CARD_HALF_H) * h))
-            hw, hh = self.CARD_HALF_W * self.LEAD_SCALE, self.CARD_HALF_H * self.LEAD_SCALE
-            src = (int((cx - hw) * w), max(0, int((self.CARD_CY - hh) * h)),
-                   int((cx + hw) * w), int((self.CARD_CY + hh) * h))
+            dx, dy = (right - left) * ix, (bottom - top) * iy
+            src = (int((left + dx) * w), max(0, int((top + dy) * h)),
+                   int((right - dx) * w), int((bottom - dy) * h))
             card = image.crop(src).resize((dst[2] - dst[0], dst[3] - dst[1]), Image.LANCZOS)
+            # Blank the enlarged original first: its title and stats would
+            # otherwise show around the smaller copy and garble the reads.
+            image.paste((24, 24, 32), (int(left * w), max(0, int(top * h)),
+                                       int(right * w), int(bottom * h)))
             image.paste(card, dst[:2])
         return image
 
@@ -187,8 +244,9 @@ class WorldReader(CanvasReader):
         banner = self.banner(image)
         if "yourturn" not in normalize(banner):
             return None
-        self._leads = self.lead_slots(image)
-        flat = self.unraise(image, self._leads)
+        rects = self.lead_rects(image)
+        self._leads = sorted(rects)
+        flat = self.unraise(image, rects)
         self._banner = (flat, banner)
         return super().board(flat, previous, submitted, allow_mid_match)
 
@@ -215,6 +273,23 @@ class WorldReader(CanvasReader):
             return self.initial_hand[side][slot].name
         return text
 
+    def played_pillz(self, image, x, side):
+        """Read the "xN" pill marker; a won card's trophy sits just above it,
+        so try tighter bands. No digit-only fallback: on video it misreads the
+        "x" as 1, and a skipped frame is better than a wrong bid."""
+        if not self.played_marker(image, x, side):
+            return None
+        y = .695 if side == 0 else .245
+        for box in ((x - .005, y, x + .05, y + .06), (x - .02, y + .01, x + .06, y + .05),
+                    (x - .02, y + .02, x + .06, y + .065)):
+            # The video font's "1" often reads as "l".
+            match = re.search(r"[x×]\s*([\dlI|]{1,2})(?![\dlI|])", self.text(image, box, .5), re.I)
+            if match:
+                count = int(re.sub(r"[lI|]", "1", match[1]))
+                if 1 <= count <= 99:
+                    return count - 1
+        raise RecognitionError("Played pill multiplier is unreadable")
+
     def raised_title(self, image, x, minimum=.8):
         # Titles are read at the resting position once the lead is shrunk.
         return ""
@@ -226,7 +301,11 @@ class WorldReader(CanvasReader):
         return parse_timer(self.precise_text(image, self.TIMER_BOX, .7))
 
     def read_resources(self, image):
-        return self._read_resources(image, 0)
+        resources = self._read_resources(image, 0)
+        # A digit fused with the heart icon reads "121": no match gets there.
+        if any(not 0 <= v <= 50 for v in resources.values()):
+            raise RecognitionError(f"Implausible life/pillz: {resources}")
+        return resources
 
     def day(self, image):
         # The World client draws no day/night icon we can read; the engine
@@ -238,7 +317,8 @@ class WorldReader(CanvasReader):
         our HUD pillz already show the bet, so the frame describes no state."""
         # Only the FIGHT button: ability text such as "-20 Opp Attack" must
         # not count as an open panel.
-        return "fight" in normalize(self.text(image, (.60, .50, .95, .74), .7))
+        # The panel opens beside the chosen card, left or right of it.
+        return "fight" in normalize(self.text(image, (0, .40, 1, .78), .7))
 
     def result(self, image):
         """'victory' / 'defeat' on the match-end screen, else None."""
@@ -286,6 +366,7 @@ class VodScanner:
     mode: str = "vod"
     debug_dir: Path | None = None
     redetect_after: int = 40          # unreadable frames before looking for the panel again
+    min_gap: float = .45              # seconds between the two matching reads
 
     def __post_init__(self):
         self.panel = None
@@ -296,6 +377,7 @@ class VodScanner:
         self.finished = False
         self.rounds = 0
         self.dense = False
+        self._result_checked = float("-inf")
 
     def _want_dense(self, image) -> bool:
         """Sample faster while a round board is up but not yet accepted: the
@@ -319,6 +401,14 @@ class VodScanner:
             self.panel = panel
         image = crop_board(frame, self.panel)
         self.recorder.t = t
+        if self.state is not None and not self.finished:
+            shown = re.search(r"ROUND (\d)", self.reader.banner(image))
+            if shown and int(shown[1]) == self.state.round:
+                # This round is already accepted (and frozen): betting frames
+                # carry nothing new, so skip the expensive board read.
+                self.misses = 0
+                self.dense = False
+                return
         try:
             board = self.reader.board(image, self.state, None, allow_mid_match=True)
         except RecognitionError:
@@ -327,7 +417,10 @@ class VodScanner:
             self.candidate = None
             self.misses += 1
             self.dense = self._want_dense(image)
-            if not self.dense and not self.reader.banner(image):
+            # The result screen stays up for seconds: check it every 2 s.
+            if (not self.dense and not self.reader.banner(image)
+                    and t - self._result_checked >= 2.0):
+                self._result_checked = t
                 result = self.reader.result(image)
                 if result is not None:
                     self.misses = 0
@@ -344,10 +437,19 @@ class VodScanner:
             self._new_match()
             # Re-read against no history so the new match starts cleanly.
             return
+        if self.state is not None and board.state.round == self.state.round:
+            # Keep the first accepted reading of a round: later frames can
+            # show pillz already moved into the bet.
+            self.candidate = None
+            self.dense = False
+            return
         fingerprint = (board.state, board.observed_card, board.spent)
-        if fingerprint != self.candidate:
-            self.candidate = fingerprint
+        if self.candidate is None or fingerprint != self.candidate[0]:
+            self.candidate = (fingerprint, t)
             self.dense = True
+            return
+        if t - self.candidate[1] < self.min_gap:
+            # Frames this close can share one animation glitch.
             return
         self.candidate = None
         if self.state is not None and board.state.round == self.state.round + 1:
