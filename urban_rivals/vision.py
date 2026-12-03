@@ -24,8 +24,17 @@ class RecognitionError(ValueError):
 
 class LocalOCR:
     def __init__(self):
+        import os
         from rapidocr_onnxruntime import RapidOCR
-        self.model = RapidOCR(det_use_cuda=False, cls_use_cuda=False, rec_use_cuda=False, intra_op_num_threads=2, inter_op_num_threads=1, det_limit_type="min", det_limit_side_len=192)
+        # UR_OCR_CUDA=1 runs the OCR models on an NVIDIA GPU (needs the
+        # onnxruntime-gpu build; VOD batches use it, live play does not).
+        cuda=os.environ.get("UR_OCR_CUDA")=="1"
+        if cuda:
+            # The CUDA/cuDNN DLLs come from pip's nvidia-* packages, which
+            # Windows does not search; onnxruntime loads them from there.
+            import onnxruntime
+            getattr(onnxruntime,"preload_dlls",lambda:None)()
+        self.model = RapidOCR(det_use_cuda=cuda, cls_use_cuda=cuda, rec_use_cuda=cuda, intra_op_num_threads=2, inter_op_num_threads=1, det_limit_type="min", det_limit_side_len=192)
 
     def text(self, image, box, minimum=.85, first_line=False, detail=False):
         import numpy as np

@@ -3,7 +3,9 @@
 vod_*.png are single frames from "Simple_dead - Urban Rivals Play EFC 09/25
 part 36" (older "Urban Rivals World" client, 1280x606). modern_overlay_r1.png
 is a 1280x720 frame of the newer client from a Mini__Macho stream, with the
-webcam/chat column blacked out. Not video files.
+webcam/chat column blacked out. modern_frame_hud.png is a 1036x720 frame from
+Simple_dead part 71 (newer client, HUD at the window edges, outside the
+board), with the middle blacked out. Not video files.
 """
 import json
 import tempfile
@@ -16,7 +18,7 @@ from urban_rivals.engine import Card, Move, Player, State, resolve
 from urban_rivals.recorder import MatchRecorder
 from urban_rivals.vision import Board
 from urban_rivals.vod import (TaggedRecorder, VodScanner, banner_geometry, crop_canvas,
-                              find_panel, table)
+                              find_panel, names_geometry, table)
 
 FRAMES = Path(__file__).parent / "fixtures" / "frames"
 
@@ -56,6 +58,7 @@ class CanvasFitTests(unittest.TestCase):
     def test_banner_ends_give_scale_and_offset(self):
         # Reference banner scaled by .5 and moved to (100, 40).
         found = [(quad(100 + 389 / 2, 40 + 360 / 2, 100 + 564 / 2, 40 + 386 / 2), "ROUND 1/4", .99),
+                 (quad(100 + 614 / 2, 40 + 362 / 2, 100 + 784 / 2, 40 + 385 / 2), "YOUR TURN", .99),
                  (quad(100 + 841 / 2, 40 + 361 / 2, 100 + 922 / 2, 40 + 387 / 2), "00:45", .99)]
         x0, y0, scale = banner_geometry(found)
         self.assertAlmostEqual(scale, .5, places=3)
@@ -64,11 +67,34 @@ class CanvasFitTests(unittest.TestCase):
 
     def test_clock_on_another_line_or_scale_is_ignored(self):
         round_text = (quad(389, 360, 564, 386), "ROUND 2/4", .99)
+        turn = (quad(614, 362, 784, 385), "YOUR TURN", .99)
         # The HUD clock in the top-right corner is not the banner's.
-        self.assertIsNone(banner_geometry([round_text, (quad(1079, 19, 1150, 51), "02:04", .99)]))
+        self.assertIsNone(banner_geometry([round_text, turn, (quad(1079, 19, 1150, 51), "02:04", .99)]))
         # Same line but far away: the implied scale disagrees with the text height.
-        self.assertIsNone(banner_geometry([round_text, (quad(2500, 360, 2600, 386), "00:45", .99)]))
-        self.assertIsNone(banner_geometry([round_text]))
+        self.assertIsNone(banner_geometry([round_text, turn, (quad(2500, 360, 2600, 386), "00:45", .99)]))
+        self.assertIsNone(banner_geometry([round_text, turn]))
+        # "OPPONENT'S TURN" is longer and moves the clock: not used for the fit.
+        self.assertIsNone(banner_geometry([round_text, (quad(600, 362, 830, 385), "OPPONENT'S TURN", .99),
+                                           (quad(870, 361, 951, 387), "00:45", .99)]))
+        self.assertIsNotNone(banner_geometry([round_text, turn, (quad(841, 361, 922, 387), "00:45", .99)]))
+
+    def test_board_fitted_from_card_names_when_banner_keeps_its_size(self):
+        # Simple_dead part 71: the banner implies scale .61, the card names .76.
+        def name(cx, cy, text):
+            return (quad(cx - 30, cy - 8, cx + 30, cy + 8), text, .99)
+        found = [name(238, 130, "DUDLEYLD"), name(427, 131, "MALFASS"), name(615, 131, "IMPERASLOANECR"),
+                 name(802, 131, "WILKINSON"), name(990, 83, "Forfeit"),
+                 name(238, 387, "EWA SWODOBA"), name(427, 387, "LAFLEUR"), name(616, 387, "MOKRA")]
+        x0, y0, scale = names_geometry(found, (117, 120, .606))
+        self.assertAlmostEqual(scale, .766, delta=.01)
+        self.assertAlmostEqual(x0 + 314 * scale, 238, delta=3)
+        self.assertAlmostEqual(y0 + 92 * scale, 130.5, delta=3)
+        # Missing the first card on both rows: the shift that centres the board wins.
+        x1, _, _ = names_geometry([t for t in found if t[1] not in ("DUDLEYLD", "EWA SWODOBA")]
+                                  + [name(804, 387, "TARA")], (117, 120, .606))
+        self.assertAlmostEqual(x1, x0, delta=4)
+        # One name per row is not enough.
+        self.assertIsNone(names_geometry(found[:1] + found[5:6], (117, 120, .606)))
 
     def test_identity_crop_keeps_reference_canvas(self):
         import cv2
@@ -96,6 +122,24 @@ class ModernFrameTests(unittest.TestCase):
         self.assertEqual([c.name for c in ours.hand], ["Felynn", "Forty2", "Fowl", "Dark Sylth"])
         self.assertEqual([c.name for c in theirs.hand], ["Bapho Ld", "Madabook", "Phelemon", "Tervel"])
         self.assertEqual((board.state.round, board.observed_card), (1, 1))
+
+    def test_hud_at_window_edges_is_read_from_the_frame(self):
+        from urban_rivals.vod import ModernReader, frame_hud_boxes
+        frame = load("modern_frame_hud.png")
+        boxes = frame_hud_boxes(frame)
+        self.assertEqual(set(boxes), {"our_life", "our_pillz", "opponent_life", "opponent_pillz"})
+        self.assertLess(boxes["opponent_life"][3], .1)
+        self.assertGreater(boxes["our_life"][1], .9)
+        self.assertLess(boxes["our_pillz"][2], boxes["our_life"][0])
+        reader = ModernReader()
+        reader.frame = frame
+        reader.frame_hud = True
+        self.assertEqual(reader.read_resources(None),
+                         {"opponent_life": 8, "opponent_pillz": 9, "our_life": 11, "our_pillz": 6})
+        # Without exactly one heart per row there is nothing to read.
+        blank = frame.copy()
+        blank[:40] = 0
+        self.assertIsNone(frame_hud_boxes(blank))
 
 
 @unittest.skipUnless(rapidocr_available(), "needs local OCR model")

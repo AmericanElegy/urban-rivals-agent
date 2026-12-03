@@ -411,19 +411,25 @@ def _full_ocr(ocr, frame, side=1344):
 def banner_geometry(found):
     """(x0, y0, scale) of the 1318x744 reference canvas from OCR results
     [(points, text, score)] in frame pixels, or None without a full banner."""
-    rounds, clocks = [], []
+    rounds, clocks, turns = [], [], []
     for points, text, score in found:
         if float(score) < .8:
             continue
         xs = [p[0] for p in points]
         ys = [p[1] for p in points]
         box = (min(xs), min(ys), max(xs), max(ys))
+        if "yourturn" in normalize(text):
+            turns.append(box)
         if re.match(r"ROUND\s*[1-4]", text.strip(), re.I):
             rounds.append(box)
         elif re.fullmatch(r"\d\d:\d\d", text.strip()):
             clocks.append(box)
     for x1, y1, x2, y2 in rounds:
         cy, height = (y1 + y2) / 2, y2 - y1
+        # Only the "YOUR TURN" banner has the measured ends; "OPPONENT'S
+        # TURN" is longer and moves both.
+        if not any(abs((ty1 + ty2) / 2 - cy) <= height * .6 for _, ty1, _, ty2 in turns):
+            continue
         for cx1, cy1, cx2, cy2 in clocks:
             if cx1 <= x2 or abs((cy1 + cy2) / 2 - cy) > height * .6:
                 continue
@@ -436,9 +442,79 @@ def banner_geometry(found):
     return None
 
 
+NAME_TOP_Y = 92               # card-name centre, opponent row (reference px)
+NAME_BOTTOM_Y = 427           # card-name centre, our row
+NAME_X0 = 314                 # name centre of the first card
+NAME_STEP = 246.7             # between neighbouring cards
+
+
+def _name_row(tokens):
+    """Largest run of card-name tokens on one line: [(cx, cy)]."""
+    best = []
+    for _, cy, h in tokens:
+        row = [(x, y) for x, y, hh in tokens if abs(y - cy) <= .4 * h and abs(hh - h) <= .4 * h]
+        if len(row) > len(best):
+            best = row
+    return best
+
+
+def names_geometry(found, banner):
+    """(x0, y0, scale) fitted to the card-name rows, near the `banner` fit.
+
+    In some windows the round banner keeps a fixed size while the board
+    scales (like the HUD), so the banner alone misjudges the board. The card
+    names are part of the board: with at least three names on each row, the
+    row distance gives the scale and the names give the offset. None if the
+    rows are not found."""
+    _, banner_y, banner_scale = banner
+    cy_banner = banner_y + BANNER_CY * banner_scale
+    above, below = [], []
+    for points, text, score in found:
+        letters = re.sub(r"[^A-Za-z]", "", text)
+        if float(score) < .8 or len(letters) < 3 or sum(c.isupper() for c in letters) < .8 * len(letters):
+            continue
+        xs = [p[0] for p in points]
+        ys = [p[1] for p in points]
+        token = ((min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2, max(ys) - min(ys))
+        (above if token[1] < cy_banner else below).append(token)
+    top, bottom = _name_row(above), _name_row(below)
+    if len(top) < 3 or len(bottom) < 3:
+        return None
+    ty = sum(y for _, y in top) / len(top)
+    by = sum(y for _, y in bottom) / len(bottom)
+    scale = (by - ty) / (NAME_BOTTOM_Y - NAME_TOP_Y)
+    if not .6 * banner_scale <= scale <= 1.6 * banner_scale:
+        return None
+    step = NAME_STEP * scale
+    xs = sorted(x for x, _ in top + bottom)
+    first = xs[0]
+    slots = [round((x - first) / step) for x in xs]
+    if max(slots) > 3 or any(abs(x - first - k * step) > .15 * step for x, k in zip(xs, slots)):
+        return None
+    # The leftmost name may not be the first card: pick the slot shift that
+    # centres the board on the banner, which is centred in both layouts.
+    centre = (BANNER_ROUND_LEFT + BANNER_TIMER_RIGHT) / 2
+    banner_cx = banner[0] + centre * banner_scale
+    best = None
+    for shift in range(0, 4 - max(slots)):
+        x0 = sum(x - (NAME_X0 + (k + shift) * NAME_STEP) * scale for x, k in zip(xs, slots)) / len(xs)
+        miss = abs(x0 + centre * scale - banner_cx)
+        if best is None or miss < best[0]:
+            best = (miss, x0)
+    y0 = (ty - NAME_TOP_Y * scale + by - NAME_BOTTOM_Y * scale) / 2
+    return best[1], y0, scale
+
+
 def locate_canvas(frame, ocr):
     """Board geometry in a BGR frame of the newer client, or None."""
-    return banner_geometry(_full_ocr(ocr, frame))
+    found = _full_ocr(ocr, frame)
+    banner = banner_geometry(found)
+    if banner is None:
+        return None
+    names = names_geometry(found, banner)
+    if names is not None and abs(names[2] / banner[2] - 1) > .04:
+        return names
+    return banner
 
 
 def crop_canvas(frame, geometry):
@@ -481,6 +557,35 @@ def _vote_numbers(reader, image, boxes):
     return values
 
 
+def frame_hud_boxes(frame):
+    """Life/pillz boxes (frame fractions) located from the red heart icons.
+
+    Some newer-client windows are taller than the board, so the HUD sits at
+    the window edges, outside the fitted canvas. Top row (opponent): heart,
+    life, then pillz to its right; bottom row (us): pillz, then heart and
+    life. Offsets are in heart widths, measured on Simple_dead parts 57-71.
+    None unless exactly one heart is found in each row."""
+    import cv2
+    H, W = frame.shape[:2]
+    hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
+    red = (((hsv[..., 0] < 8) | (hsv[..., 0] > 172)) & (hsv[..., 1] > 150) & (hsv[..., 2] > 150)).astype("uint8") * 255
+    boxes = {}
+    for row, (top, bottom) in (("top", (0, int(.05 * H))), ("bottom", (int(.94 * H), H))):
+        count, _, stats, _ = cv2.connectedComponentsWithStats(red[top:bottom])
+        hearts = [(x, y + top, w, h) for x, y, w, h, area in stats[1:count]
+                  if .007 * H <= h <= .035 * H and .8 <= w / h <= 1.6 and area / (w * h) > .55]
+        if len(hearts) != 1:
+            return None
+        x, y, w, h = hearts[0]
+        cy = y + h / 2
+        y1, y2 = (cy - 1.3 * h) / H, (cy + 1.3 * h) / H
+        life = ((x + w) / W, y1, (x + 4.3 * w) / W, y2)
+        pillz = ((x + 7.4 * w) / W, y1, (x + 10.6 * w) / W, y2) if row == "top" else                 ((x - 5.75 * w) / W, y1, (x - 2.3 * w) / W, y2)
+        who = "opponent" if row == "top" else "our"
+        boxes[f"{who}_life"], boxes[f"{who}_pillz"] = life, pillz
+    return boxes
+
+
 class ModernReader(CanvasReader):
     """CanvasReader on a canvas cut out of a video frame.
 
@@ -495,6 +600,30 @@ class ModernReader(CanvasReader):
         from .vision import Catalog
         super().__init__(ocr, catalog or Catalog(allow_star_fallback=True))
         self.calibrated = False
+        self.frame = None          # the whole video frame (BGR), set by VodScanner
+        self.frame_hud = False     # life/pillz read from the frame, not the canvas
+
+    def _frame_resources(self):
+        """Life/pillz read off the whole frame (see frame_hud_boxes): the
+        digit reader, steady when nudged, and the text vote where it has a
+        majority."""
+        import cv2
+        from PIL import Image
+        if self.frame is None:
+            raise RecognitionError("No frame for the HUD")
+        boxes = frame_hud_boxes(self.frame)
+        if boxes is None:
+            raise RecognitionError("HUD hearts not found")
+        image = Image.fromarray(cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB))
+        values = {}
+        for name, box in boxes.items():
+            values[name] = self._agreeing_number(image, box)
+            voted, _ = _vote_number(self, image, box)
+            if voted is not None and voted != values[name]:
+                raise RecognitionError(f"{name}: digit read {values[name]} but text read {voted}")
+        if any(not 0 <= v <= 50 for v in values.values()):
+            raise RecognitionError(f"Implausible life/pillz: {values}")
+        return values
 
     def _resource_boxes(self):
         return [(name, self.hud_box(box, ax, ay)) for name, box, ax, ay in self.RESOURCE_BOXES]
@@ -502,6 +631,8 @@ class ModernReader(CanvasReader):
     def read_resources(self, image):
         """The live digit reader (it handles single digits), cross-checked by
         the text vote wherever the vote reaches a majority."""
+        if self.frame_hud:
+            return self._frame_resources()
         values = super().read_resources(image)
         for name, box in self._resource_boxes():
             voted, _ = _vote_number(self, image, box)
@@ -510,6 +641,7 @@ class ModernReader(CanvasReader):
         return values
 
     def calibrate(self, image):
+        self.frame_hud = False
         reads = []
         for width in self.WIDTHS:
             self.set_canvas_css_width(width)
@@ -529,7 +661,15 @@ class ModernReader(CanvasReader):
         # One width alone may be a lucky crop; a real fit holds over a range.
         if best is None or best[1] == best[0]:
             self.set_canvas_css_width(REF_W)
-            raise RecognitionError("HUD scale: no stable life/pillz read")
+            # A window taller than the board puts the HUD at the frame's
+            # edges, outside the canvas.
+            try:
+                self._frame_resources()
+            except RecognitionError:
+                raise RecognitionError("HUD scale: no stable life/pillz read") from None
+            self.frame_hud = True
+            self.calibrated = True
+            return self.hud_scale
         self.set_canvas_css_width(reads[(best[0] + best[1]) // 2][0])
         self.calibrated = True
         return self.hud_scale
@@ -690,6 +830,8 @@ class VodScanner:
                 self.reader.calibrated = False
             self.panel = panel
         image = self.layout.crop(frame, self.panel)
+        if hasattr(self.reader, "frame"):
+            self.reader.frame = frame
         self.recorder.t = t
         if self.state is not None and not self.finished:
             shown = re.search(r"ROUND\s*(\d)", self.reader.banner(image), re.I)
