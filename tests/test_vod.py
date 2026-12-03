@@ -6,7 +6,8 @@ is a 1280x720 frame of the newer client from a Mini__Macho stream, with the
 webcam/chat column blacked out. modern_frame_hud.png is a 1036x720 frame from
 Simple_dead part 71 (newer client, HUD at the window edges, outside the
 board), with the middle blacked out. modern_card_defeat_text.jpg and
-modern_victory.jpg are frames from part 60. Not video files.
+modern_victory.jpg are frames from part 60. world_full_screen_r1.jpg is a
+full-screen World frame from part 32. Not video files.
 """
 import json
 import tempfile
@@ -159,6 +160,21 @@ class WorldFrameTests(unittest.TestCase):
         from urban_rivals.vod import crop_board
         frame = load(name)
         return crop_board(frame, find_panel(frame))
+
+    def test_full_screen_client_without_panel_border(self):
+        """Simple_dead part 32: the World client fills the frame, so there is
+        no border to find; the padded full frame is the panel."""
+        from urban_rivals.vod import WorldReader, crop_board, full_screen_panel
+        frame = load("world_full_screen_r1.jpg")
+        self.assertIsNone(find_panel(frame))
+        panel = full_screen_panel(frame)
+        self.assertEqual(panel, (-8, -16, 1296, frame.shape[0] + 32))
+        image = crop_board(frame, panel)
+        self.assertEqual(image.size, (1318, 744))
+        board = WorldReader().board(image, allow_mid_match=True)
+        self.assertEqual(board.state.round, 1)
+        self.assertEqual([c.name for c in board.state.players[0].hand], ["Dark Askai", "Slatka", "Stoyan", "Todor"])
+        self.assertEqual([(p.life, p.pillz) for p in board.state.players], [(14, 12), (14, 12)])
 
     def test_round_one_board_with_opponent_lead(self):
         """Ashikaze Ld is the revealed lead (yellow brackets); Lois Ld is a

@@ -77,12 +77,27 @@ def _lines(counts):
 WARP_Y = ((0.0, 0.0), (.07, (.07 + .028) / 1.053), (.93, (.93 + .028) / 1.053), (1.0, 1.0))
 
 
+def full_screen_panel(frame):
+    """Panel of a full-screen World client: it fills the frame, cut by
+    about 8 px left and right and 16 px top and bottom of a 1280x720 frame
+    (Simple_dead EFC parts 32-35). Coordinates can lie outside the frame."""
+    h, w = frame.shape[:2]
+    px, py = round(w * 8 / 1280), round(h * 16 / 720)
+    return (-px, -py, w + 2 * px, h + 2 * py)
+
+
 def crop_board(frame, panel):
-    """PIL RGB image of the panel mapped onto the reader's 1318x744 canvas."""
+    """PIL RGB image of the panel mapped onto the reader's 1318x744 canvas.
+    Parts of the panel outside the frame are black."""
     import cv2
     import numpy as np
     from PIL import Image
     x, y, w, h = panel
+    fh, fw = frame.shape[:2]
+    if x < 0 or y < 0 or x + w > fw or y + h > fh:
+        pad = max(0, -x, -y, x + w - fw, y + h - fh)
+        frame = cv2.copyMakeBorder(frame, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=0)
+        x, y = x + pad, y + pad
     crop = cv2.resize(frame[y:y + h, x:x + w], (REF_W, h), interpolation=cv2.INTER_CUBIC)
     ref, src = zip(*WARP_Y)
     rows = np.interp((np.arange(REF_H) + .5) / REF_H, ref, src) * h - .5
@@ -735,11 +750,15 @@ class ModernReader(CanvasReader):
 
 
 class WorldLayout:
-    """Older web client: bordered panel, warped onto the reference canvas."""
+    """Older web client: bordered panel, warped onto the reference canvas.
+    full_screen: the client fills the frame (no border to find)."""
     name = "world"
 
+    def __init__(self, full_screen=False):
+        self.full_screen = full_screen
+
     def locate(self, frame):
-        return find_panel(frame)
+        return full_screen_panel(frame) if self.full_screen else find_panel(frame)
 
     def crop(self, frame, geometry):
         return crop_board(frame, geometry)
@@ -961,6 +980,9 @@ def detect_client(path, ocr, start=0.0, every=20.0, probes=45):
             panel = find_panel(frame)
             if panel is not None and re.search(r"ROUND\s*\d", world.banner(crop_board(frame, panel)), re.I):
                 return "world", panel
+            full = full_screen_panel(frame)
+            if re.search(r"ROUND\s*\d", world.banner(crop_board(frame, full)), re.I):
+                return "world", full
             geometry = locate_canvas(frame, ocr)
             if geometry is not None:
                 return "modern", geometry
@@ -984,7 +1006,8 @@ def scan(path, out="local/matches.jsonl", fps=2.0, debug_dir=None, mode="vod",
         if client is None:
             raise RecognitionError(f"No round banner found in {path.name}: not a match video?")
     if client == "world":
-        layout, reader = WorldLayout(), reader or WorldReader(ocr)
+        full = geometry is not None and (geometry[0] < 0 or geometry[1] < 0)
+        layout, reader = WorldLayout(full_screen=full), reader or WorldReader(ocr)
     elif client == "modern":
         layout, reader = ModernLayout(ocr), reader or ModernReader(ocr)
     else:
