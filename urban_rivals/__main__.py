@@ -16,7 +16,7 @@ def sample(advice, rng):
 def main():
     parser = argparse.ArgumentParser(description="Urban Rivals local strategy agent")
     parser.add_argument("command", choices=("advise", "simulate", "serve", "inspect", "replay", "verify-match", "verify-log", "coverage", "reference",
-                                                 "selfplay", "train-value", "arena"))
+                                                 "selfplay", "train-value", "arena", "vod"))
     parser.add_argument("state", nargs="?", help="State JSON, canvas PNG, or manifest for the selected command")
     parser.add_argument("--side", type=int, choices=(0, 1), default=0)
     parser.add_argument("--observed-card", type=int)
@@ -29,8 +29,29 @@ def main():
     parser.add_argument("--output", default="local", help="Local canvas/receipt directory")
     parser.add_argument("--epochs", type=int, default=8, help="train-value: passes over the data")
     parser.add_argument("--workers", type=int, help="selfplay: CPU processes (default: all but one)")
+    parser.add_argument("--out", default=str(Path("local") / "matches.jsonl"), help="vod: rows are appended here")
+    parser.add_argument("--fps", type=float, default=2.0, help="vod: frames read per second of video")
+    parser.add_argument("--debug-dir", help="vod: save the board read for each recorded round here")
+    parser.add_argument("--mode", default="vod", help="vod: game mode written on each row (e.g. efc)")
+    parser.add_argument("--start", type=float, default=0.0, help="vod: first second of video to read")
+    parser.add_argument("--end", type=float, help="vod: last second of video to read")
     args = parser.parse_args()
     try:
+        if args.command=="vod":
+            # python -m urban_rivals vod <video> [--out local/matches.jsonl] [--fps 2] [--debug-dir local/vod-debug]
+            # Reads a recorded match video; never clicks and never goes online.
+            if args.state is None:
+                raise ValueError("vod requires a video file")
+            if not Path(args.state).is_file():
+                raise ValueError(f"no such video: {args.state}")
+            if args.fps<=0:
+                raise ValueError("--fps must be positive")
+            from .vod import scan, table
+            rows=scan(args.state,args.out,args.fps,args.debug_dir,args.mode,args.start,args.end)
+            print(table(rows))
+            print(f"{sum(r['type']=='round' for r in rows)} rounds, "
+                  f"{sum(r['type']=='result' for r in rows)} results appended to {args.out}")
+            return
         if args.command=="selfplay":
             # python -m urban_rivals selfplay --games 200000
             from .selfplay import generate

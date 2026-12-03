@@ -592,9 +592,14 @@ class CanvasReader:
     def stake_targets(self,image,calibration=None):
         return stake_layout(self.stake_text(image),calibration)
 
+    def banner(self,image):
+        """The "ROUND n / 4 · YOUR TURN · mm:ss" strip (a layout hook: the
+        older web client draws these pieces elsewhere; see vod.WorldReader)."""
+        return self.text(image,(.27,.46,.73,.55),.8)
+
     def round_scene(self,image):
         """A phase hint only: board() must still verify the complete state."""
-        banner=self.text(image,(.27,.46,.73,.55),.8)
+        banner=self.banner(image)
         self._last_banner=(id(image),banner)
         return bool(re.search(r"ROUND\s*[1-4]\s*[/|]\s*4",banner,re.I)
                     and "yourturn" in normalize(banner))
@@ -885,13 +890,37 @@ class CanvasReader:
         report["engine_ready"]=report["recognition_complete"] and all("catalog_error" not in c for c in report["cards"])
         return report
 
+    def opponent_lead(self,image,hands,used,raised_titles):
+        """Opponent card indices drawn as a revealed lead (a layout hook)."""
+        lifted=[]
+        for i,x in enumerate(self.CENTERS):
+            if i in used[1]:
+                continue
+            # A revealed opponent lead is enlarged upward. Require its name to
+            # appear in the narrow raised title band, not just a bright card.
+            title=raised_titles.get(i,"")
+            if normalize(title)==normalize(hands[1][i].name):
+                lifted.append(i)
+        if not lifted:
+            # Legendary (Ld) frames have no white selection disc. Read a wider
+            # raised-title band and accept only the card's own name there.
+            import difflib
+            for i,x in enumerate(self.CENTERS):
+                if i in used[1]:
+                    continue
+                band=normalize(self.precise_text(image,(x-.07,.075,x+.085,.115),.7))
+                name=normalize(hands[1][i].name)
+                if len(band)>=4 and difflib.SequenceMatcher(None,band,name).ratio()>=.8:
+                    lifted.append(i)
+        return lifted
+
     def board(self,image,previous=None,submitted=None,allow_mid_match=False):
         cached_banner=getattr(self,"_last_banner",None)
         if cached_banner is not None and cached_banner[0]==id(image):
             banner=cached_banner[1]
             self._last_banner=None
         else:
-            banner=self.text(image,(.27,.46,.73,.55),.8)
+            banner=self.banner(image)
         if "yourturn" not in normalize(banner):
             return None
         match=re.search(r"ROUND\s*(\d)\s*[/|]\s*4",banner,re.I)
@@ -1014,26 +1043,7 @@ class CanvasReader:
         running=((),())
         leader=0
         observed=None
-        lifted=[]
-        for i,x in enumerate(self.CENTERS):
-            if i in used[1]:
-                continue
-            # A revealed opponent lead is enlarged upward. Require its name to
-            # appear in the narrow raised title band, not just a bright card.
-            title=raised_titles.get(i,"")
-            if normalize(title)==normalize(hands[1][i].name):
-                lifted.append(i)
-        if not lifted:
-            # Legendary (Ld) frames have no white selection disc. Read a wider
-            # raised-title band and accept only the card's own name there.
-            import difflib
-            for i,x in enumerate(self.CENTERS):
-                if i in used[1]:
-                    continue
-                band=normalize(self.precise_text(image,(x-.07,.075,x+.085,.115),.7))
-                name=normalize(hands[1][i].name)
-                if len(band)>=4 and difflib.SequenceMatcher(None,band,name).ratio()>=.8:
-                    lifted.append(i)
+        lifted=self.opponent_lead(image,hands,used,raised_titles)
         if len(lifted)>1:
             raise RecognitionError("Multiple opponent lead candidates")
         if lifted:
