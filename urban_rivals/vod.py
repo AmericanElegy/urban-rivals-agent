@@ -106,6 +106,9 @@ class WorldReader(CanvasReader):
     DIGIT_BOX = _panel_box(.080, .880, .130, .950)
     TIMER_BOX = _panel_box(.030, .940, .110, .995)
     TURN_BOX = _panel_box(.290, .935, .470, .995)
+    # "OPPONENT'S TURN" is drawn top right, beside the opponent's pillz
+    # (measured on the warped canvas).
+    OPP_TURN_BOX = (.53, .005, .72, .06)
     RESULT_BOX = (0, 0, .5, .25)
     RESOURCE_BOXES = (
         ("our_life", _panel_box(.672, .942, .710, .990), "center", "center"),
@@ -127,28 +130,34 @@ class WorldReader(CanvasReader):
         self._banner = (image, text)
         return text
 
-    def _turn_text_drawn(self, image) -> bool:
+    def _turn_text_drawn(self, image, box=None) -> bool:
         """Cheap pre-check: "YOUR TURN" is bright white text (about 6% of its
         box); with no white pixels there, skip the OCR."""
         import numpy as np
         w, h = image.size
-        x1, y1, x2, y2 = self.TURN_BOX
+        x1, y1, x2, y2 = box or self.TURN_BOX
         p = np.asarray(image.crop((int(x1 * w), int(y1 * h), int(x2 * w), int(y2 * h))).convert("RGB"))
         return (p.min(axis=2) > 200).mean() > .02
 
     def _read_banner(self, image):
-        if not self._turn_text_drawn(image):
+        label = ""
+        if self._turn_text_drawn(image) and "yourturn" in normalize(self.text(image, self.TURN_BOX, .7)):
+            label = "YOUR TURN"
+        elif (self._turn_text_drawn(image, self.OPP_TURN_BOX)
+              and "opponentsturn" in normalize(self.text(image, self.OPP_TURN_BOX, .7))):
+            label = "OPPONENT'S TURN"
+        if not label:
             return ""
-        turn = normalize(self.text(image, self.TURN_BOX, .7))
-        if "yourturn" not in turn:
-            return ""
-        if "round" not in normalize(self.text(image, self.ROUND_BOX, .7)):
-            return "YOUR TURN"
-        # The yellow digit is dropped when read together with the label.
-        digit = self.text(image, self.DIGIT_BOX, .7).strip()
+        # The yellow digit is dropped when read together with the label, so
+        # it is read on its own. Pop-ups (e.g. a seasonal mission card) can
+        # hide the word "ROUND" but not the digit; board() still checks the
+        # round against the number of played cards.
+        digit = self.text(image, self.DIGIT_BOX, .5).strip()
+        # This font's 4 has an open top and reads as a letter.
+        digit = {"h": "4", "H": "4", "u": "4", "U": "4", "y": "4", "Y": "4"}.get(digit, digit)
         if not re.fullmatch(r"[1-4]", digit):
-            return "YOUR TURN"
-        return f"ROUND {digit} / 4 YOUR TURN"
+            return label
+        return f"ROUND {digit} / 4 {label}"
 
     # A revealed opponent lead is drawn 10-20% larger (it pulses) with small
     # yellow corner brackets instead of the newer client's white selection
@@ -160,14 +169,16 @@ class WorldReader(CanvasReader):
     BRACKET_INSET = (.034, .019)                # bracket frame -> card edge, per side
 
     @staticmethod
-    def _brackets(image):
-        """Centres and boxes of bracket-shaped yellow blobs on the opponent row."""
+    def _brackets(image, rows=(0, .54)):
+        """Boxes of bracket-shaped yellow blobs between the `rows` fractions
+        of height (default: the opponent row), as fractions of the image."""
         import cv2
         import numpy as np
         p = np.asarray(image.convert("RGB")).astype("int16")
         h, w = p.shape[:2]
         r, g, b = p[..., 0], p[..., 1], p[..., 2]
-        mask = ((r > 170) & (g > 100) & (b < 90) & (r > g)).astype("uint8")[:int(.54 * h)]
+        top = int(rows[0] * h)
+        mask = ((r > 170) & (g > 100) & (b < 90) & (r > g)).astype("uint8")[top:int(rows[1] * h)]
         count, _, stats, _ = cv2.connectedComponentsWithStats(mask)
         found = []
         unit = w / 1318
@@ -177,7 +188,7 @@ class WorldReader(CanvasReader):
             if (55 * unit * unit <= area <= 260 * unit * unit and 10 * unit <= min(bw, bh)
                     and max(bw, bh) <= 22 * unit and .3 <= area / (bw * bh) <= .65
                     and .1 * w < x < .9 * w):
-                found.append((x / w, y / h, (x + bw) / w, (y + bh) / h))
+                found.append((x / w, (y + top) / h, (x + bw) / w, (y + top + bh) / h))
         return found
 
     def lead_rects(self, image):
@@ -242,6 +253,8 @@ class WorldReader(CanvasReader):
 
     def board(self, image, previous=None, submitted=None, allow_mid_match=False):
         banner = self.banner(image)
+        if "opponentsturn" in normalize(banner):
+            return self._awaiting_board(image, banner, previous, submitted, allow_mid_match)
         if "yourturn" not in normalize(banner):
             return None
         rects = self.lead_rects(image)
@@ -249,6 +262,26 @@ class WorldReader(CanvasReader):
         flat = self.unraise(image, rects)
         self._banner = (flat, banner)
         return super().board(flat, previous, submitted, allow_mid_match)
+
+    def _awaiting_board(self, image, banner, previous, submitted, allow_mid_match):
+        """An "OPPONENT'S TURN" board before anyone has played this round: the
+        opponent leads and has not chosen yet, so it shows the same state a
+        "YOUR TURN" board would. In a round we lead, the same banner follows
+        our play and our HUD pillz already have the bet taken off. Initiative
+        alternates, so such a board is read only right after an accepted
+        previous round; CanvasReader.board then rejects it unless the
+        opponent holds the initiative."""
+        shown = re.search(r"ROUND\s*(\d)", banner)
+        if (not allow_mid_match or previous is None or not shown
+                or int(shown[1]) != previous.round + 1 or self.lead_rects(image)):
+            return None
+        self._leads = []
+        self._banner = (image, banner.replace("OPPONENT'S TURN", "YOUR TURN"))
+        self._opponent_to_lead = True
+        try:
+            return super().board(image, previous, submitted, allow_mid_match)
+        finally:
+            self._opponent_to_lead = False
 
     def title(self, image, box, minimum=.8):
         """A card under the streamer's mouse is lifted ~.02 and tilted; its
@@ -346,6 +379,242 @@ class WorldReader(CanvasReader):
         return None
 
 
+# --- Newer client (the one CanvasReader was built for) ----------------------
+#
+# Streams of the newer client have no bordered panel, and streamers put
+# webcams, chat and deck strips anywhere around (or over) it. The round banner
+# "ROUND n/4 · YOUR TURN · mm:ss" scales with the board, so its two ends give
+# the board's scale and offset in the frame. Measured on 1318x744 fixtures:
+BANNER_ROUND_LEFT = 389     # left edge of "ROUND"
+BANNER_TIMER_RIGHT = 922    # right edge of the turn clock
+BANNER_CY = 373             # vertical centre of the banner
+BANNER_HEIGHT = 26          # height of the "ROUND n/4" text
+
+
+def _full_ocr(ocr, frame, side=1344):
+    """RapidOCR over a whole BGR frame at a detector size big enough for
+    banner-sized text, restoring the shared detector settings afterwards."""
+    detector = ocr.model.text_det
+    previous = detector.limit_side_len, getattr(detector, "limit_type", None)
+    try:
+        detector.limit_side_len = side
+        if previous[1] is not None:
+            detector.limit_type = "max"
+        result, _ = ocr.model(frame)
+    finally:
+        detector.limit_side_len = previous[0]
+        if previous[1] is not None:
+            detector.limit_type = previous[1]
+    return result or []
+
+
+def banner_geometry(found):
+    """(x0, y0, scale) of the 1318x744 reference canvas from OCR results
+    [(points, text, score)] in frame pixels, or None without a full banner."""
+    rounds, clocks = [], []
+    for points, text, score in found:
+        if float(score) < .8:
+            continue
+        xs = [p[0] for p in points]
+        ys = [p[1] for p in points]
+        box = (min(xs), min(ys), max(xs), max(ys))
+        if re.match(r"ROUND\s*[1-4]", text.strip(), re.I):
+            rounds.append(box)
+        elif re.fullmatch(r"\d\d:\d\d", text.strip()):
+            clocks.append(box)
+    for x1, y1, x2, y2 in rounds:
+        cy, height = (y1 + y2) / 2, y2 - y1
+        for cx1, cy1, cx2, cy2 in clocks:
+            if cx1 <= x2 or abs((cy1 + cy2) / 2 - cy) > height * .6:
+                continue
+            scale = (cx2 - x1) / (BANNER_TIMER_RIGHT - BANNER_ROUND_LEFT)
+            # The clock that belongs to the banner sits at a fixed distance:
+            # the text height must agree with the scale it implies.
+            if not .65 <= height / (BANNER_HEIGHT * scale) <= 1.4:
+                continue
+            return (x1 - BANNER_ROUND_LEFT * scale, cy - BANNER_CY * scale, scale)
+    return None
+
+
+def locate_canvas(frame, ocr):
+    """Board geometry in a BGR frame of the newer client, or None."""
+    return banner_geometry(_full_ocr(ocr, frame))
+
+
+def crop_canvas(frame, geometry):
+    """PIL RGB 1318x744 image of the reference canvas at `geometry`; parts
+    outside the frame are black."""
+    import cv2
+    import numpy as np
+    from PIL import Image
+    x0, y0, scale = geometry
+    matrix = np.float32([[scale, 0, x0], [0, scale, y0]])
+    board = cv2.warpAffine(frame, matrix, (REF_W, REF_H), flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP,
+                           borderMode=cv2.BORDER_CONSTANT, borderValue=(0, 0, 0))
+    return Image.fromarray(cv2.cvtColor(board, cv2.COLOR_BGR2RGB))
+
+
+def _vote_number(reader, image, box):
+    """(value, votes): majority of five text reads of one box, value None
+    without a majority. Text OCR often finds nothing for a lone digit."""
+    from collections import Counter
+    x1, y1, x2, y2 = box
+    votes = Counter()
+    for left, right in ((.02, .025), (.01, .025), (.02, .015), (.03, .03), (.005, .02)):
+        digits = re.findall(r"\d{1,2}", reader.text(image, (x1 - left, y1 - .005, x2 + right, y2 + .005), .5))
+        if len(digits) == 1:
+            votes[int(digits[0])] += 1
+    value, count = votes.most_common(1)[0] if votes else (None, 0)
+    return (value if count >= 3 else None), votes
+
+
+def _vote_numbers(reader, image, boxes):
+    """Majority of five text reads per box (see WorldReader.read_resources)."""
+    values = {}
+    for name, box in boxes:
+        value, votes = _vote_number(reader, image, box)
+        if value is None:
+            raise RecognitionError(f"{name}: no majority read {dict(votes)}")
+        values[name] = value
+    if any(not 0 <= v <= 50 for v in values.values()):
+        raise RecognitionError(f"Implausible life/pillz: {values}")
+    return values
+
+
+class ModernReader(CanvasReader):
+    """CanvasReader on a canvas cut out of a video frame.
+
+    The board scales with the window but the life/pillz HUD keeps its own
+    size (CanvasReader.hud_scale). A video does not tell us the browser
+    width, so `calibrate` tries a range of widths on the first round board and
+    keeps the middle of the widest range where all four counters read the
+    same values."""
+    WIDTHS = tuple(range(1200, 1641, 20))
+
+    def __init__(self, ocr=None, catalog=None):
+        from .vision import Catalog
+        super().__init__(ocr, catalog or Catalog(allow_star_fallback=True))
+        self.calibrated = False
+
+    def _resource_boxes(self):
+        return [(name, self.hud_box(box, ax, ay)) for name, box, ax, ay in self.RESOURCE_BOXES]
+
+    def read_resources(self, image):
+        """The live digit reader (it handles single digits), cross-checked by
+        the text vote wherever the vote reaches a majority."""
+        values = super().read_resources(image)
+        for name, box in self._resource_boxes():
+            voted, _ = _vote_number(self, image, box)
+            if voted is not None and voted != values.get(name):
+                raise RecognitionError(f"{name}: digit read {values.get(name)} but text read {voted}")
+        return values
+
+    def calibrate(self, image):
+        reads = []
+        for width in self.WIDTHS:
+            self.set_canvas_css_width(width)
+            try:
+                reads.append((width, tuple(sorted(_vote_numbers(self, image, self._resource_boxes()).items()))))
+            except RecognitionError:
+                reads.append((width, None))
+        best = None
+        i = 0
+        while i < len(reads):
+            j = i
+            while reads[i][1] is not None and j + 1 < len(reads) and reads[j + 1][1] == reads[i][1]:
+                j += 1
+            if reads[i][1] is not None and (best is None or j - i > best[1] - best[0]):
+                best = (i, j)
+            i = j + 1
+        # One width alone may be a lucky crop; a real fit holds over a range.
+        if best is None or best[1] == best[0]:
+            self.set_canvas_css_width(REF_W)
+            raise RecognitionError("HUD scale: no stable life/pillz read")
+        self.set_canvas_css_width(reads[(best[0] + best[1]) // 2][0])
+        self.calibrated = True
+        return self.hud_scale
+
+    def turn_seconds(self, image):
+        # The clock is part of the banner, which the canvas fit already
+        # scales; never let it reset the calibrated HUD scale.
+        return parse_timer(self.precise_text(image, (.62, .46, .74, .55), .8))
+
+    def banner(self, image):
+        # "OPPONENT'S TURN" is longer than "YOUR TURN" and pushes "ROUND"
+        # past the live reader's box; read a wider strip (cached per image).
+        cached = getattr(self, "_banner_cache", None)
+        if cached is not None and cached[0] is image:
+            return cached[1]
+        text = self.text(image, (.20, .46, .80, .55), .8)
+        self._banner_cache = (image, text)
+        return text
+
+    def board(self, image, previous=None, submitted=None, allow_mid_match=False):
+        banner = self.banner(image)
+        if "opponentsturn" in normalize(banner):
+            # Same rule as WorldReader._awaiting_board: only right after an
+            # accepted previous round, and CanvasReader.board then requires
+            # the opponent to hold the initiative.
+            shown = re.search(r"ROUND\s*(\d)", banner, re.I)
+            if (not self.calibrated or not allow_mid_match or previous is None or not shown
+                    or int(shown[1]) != previous.round + 1):
+                return None
+            self._last_banner = (id(image), f"ROUND {shown[1]}/4 YOUR TURN")
+            self._opponent_to_lead = True
+            try:
+                return super().board(image, previous, submitted, allow_mid_match)
+            finally:
+                self._opponent_to_lead = False
+        if not self.calibrated:
+            if "yourturn" not in normalize(banner):
+                return None
+            self.calibrate(image)
+        return super().board(image, previous, submitted, allow_mid_match)
+
+    def stake_open(self, image):
+        return super().stake_open(image)
+
+    def result(self, image):
+        text = normalize(self.text(image, (0, 0, 1, 1), .7))
+        if "victory" in text:
+            return "victory"
+        if "defeat" in text:
+            return "defeat"
+        return None
+
+
+class WorldLayout:
+    """Older web client: bordered panel, warped onto the reference canvas."""
+    name = "world"
+
+    def locate(self, frame):
+        return find_panel(frame)
+
+    def crop(self, frame, geometry):
+        return crop_board(frame, geometry)
+
+
+class ModernLayout:
+    """Newer client: canvas fitted from the round banner."""
+    name = "modern"
+
+    def __init__(self, ocr):
+        self.ocr = ocr
+
+    def locate(self, frame):
+        return locate_canvas(frame, self.ocr)
+
+    def crop(self, frame, geometry):
+        return crop_canvas(frame, geometry)
+
+
+def _moved(old, new) -> bool:
+    if old is None or new is None:
+        return True
+    return any(abs(a - b) > tolerance for a, b, tolerance in
+               zip(old, new, (6, 6, .02) if len(old) == 3 else (4, 4, 4, 4)))
+
+
 class TaggedRecorder:
     """MatchRecorder wrapper that stamps rows with the video name and time."""
 
@@ -383,9 +652,12 @@ class VodScanner:
     debug_dir: Path | None = None
     redetect_after: int = 40          # unreadable frames before looking for the panel again
     min_gap: float = .45              # seconds between the two matching reads
+    layout: object = None             # WorldLayout (default) or ModernLayout
+    panel: object = None              # geometry from detect_client, if known
 
     def __post_init__(self):
-        self.panel = None
+        if self.layout is None:
+            self.layout = WorldLayout()
         self.misses = 0
         self.state = None
         self.candidate = None
@@ -398,7 +670,7 @@ class VodScanner:
     def _want_dense(self, image) -> bool:
         """Sample faster while a round board is up but not yet accepted: the
         streamer often opens the bet panel within a second."""
-        match = re.search(r"ROUND (\d)", self.reader.banner(image))
+        match = re.search(r"ROUND\s*(\d)", self.reader.banner(image), re.I)
         return bool(match) and (self.state is None or int(match[1]) != self.state.round)
 
     def _new_match(self):
@@ -410,15 +682,17 @@ class VodScanner:
 
     def frame(self, frame, t: float) -> None:
         if self.panel is None or self.misses >= self.redetect_after:
-            panel = find_panel(frame)
+            panel = self.layout.locate(frame)
             self.misses = 0
             if panel is None:
                 return
+            if _moved(self.panel, panel) and hasattr(self.reader, "calibrated"):
+                self.reader.calibrated = False
             self.panel = panel
-        image = crop_board(frame, self.panel)
+        image = self.layout.crop(frame, self.panel)
         self.recorder.t = t
         if self.state is not None and not self.finished:
-            shown = re.search(r"ROUND (\d)", self.reader.banner(image))
+            shown = re.search(r"ROUND\s*(\d)", self.reader.banner(image), re.I)
             if shown and int(shown[1]) == self.state.round:
                 # This round is already accepted (and frozen): betting frames
                 # carry nothing new, so skip the expensive board read.
@@ -517,14 +791,54 @@ def frames(path, fps: float = 2.0, start: float = 0.0, end: float | None = None,
         cap.release()
 
 
+def detect_client(path, ocr, start=0.0, every=20.0, probes=45):
+    """('world' | 'modern', geometry) from the first probe frame that shows a
+    round banner, or (None, None). Probes every `every` seconds from start."""
+    import cv2
+    world = WorldReader(ocr)
+    cap = cv2.VideoCapture(str(path))
+    if not cap.isOpened():
+        raise OSError(f"Cannot open video: {path}")
+    try:
+        for i in range(probes):
+            cap.set(cv2.CAP_PROP_POS_MSEC, (start + i * every) * 1000)
+            ok, frame = cap.read()
+            if not ok:
+                break
+            panel = find_panel(frame)
+            if panel is not None and re.search(r"ROUND\s*\d", world.banner(crop_board(frame, panel)), re.I):
+                return "world", panel
+            geometry = locate_canvas(frame, ocr)
+            if geometry is not None:
+                return "modern", geometry
+    finally:
+        cap.release()
+    return None, None
+
+
 def scan(path, out="local/matches.jsonl", fps=2.0, debug_dir=None, mode="vod",
-         start=0.0, end=None, reader=None, progress=None) -> list[dict]:
-    """Read one video; append its rows to `out` and return them."""
+         start=0.0, end=None, reader=None, progress=None, client="auto") -> list[dict]:
+    """Read one video; append its rows to `out` and return them.
+
+    client: "world" (older web client), "modern" (newer client) or "auto"."""
     from .recorder import MatchRecorder
+    from .vision import LocalOCR
     path = Path(path)
+    ocr = reader.ocr if reader is not None else LocalOCR()
+    geometry = None
+    if client == "auto":
+        client, geometry = detect_client(path, ocr, start)
+        if client is None:
+            raise RecognitionError(f"No round banner found in {path.name}: not a match video?")
+    if client == "world":
+        layout, reader = WorldLayout(), reader or WorldReader(ocr)
+    elif client == "modern":
+        layout, reader = ModernLayout(ocr), reader or ModernReader(ocr)
+    else:
+        raise ValueError(f"Unknown client {client!r}")
     recorder = TaggedRecorder(MatchRecorder(out), path.name)
-    scanner = VodScanner(reader or WorldReader(), recorder, mode,
-                         Path(debug_dir) if debug_dir else None)
+    scanner = VodScanner(reader, recorder, mode, Path(debug_dir) if debug_dir else None,
+                         layout=layout, panel=geometry)
     for t, frame in frames(path, fps, start, end, dense=lambda: scanner.dense):
         scanner.frame(frame, t)
         if progress is not None:

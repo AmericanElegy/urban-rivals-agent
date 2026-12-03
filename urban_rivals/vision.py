@@ -1043,11 +1043,18 @@ class CanvasReader:
         running=((),())
         leader=0
         observed=None
+        # Set by VOD readers for an "OPPONENT'S TURN" board read before the
+        # opponent has chosen: they lead, and no lead card is shown yet.
+        awaiting=getattr(self,"_opponent_to_lead",False)
         lifted=self.opponent_lead(image,hands,used,raised_titles)
         if len(lifted)>1:
             raise RecognitionError("Multiple opponent lead candidates")
         if lifted:
+            if awaiting:
+                raise RecognitionError("Opponent's turn but a lead card is shown")
             leader,observed=1,lifted[0]
+        if awaiting:
+            leader=1
         if previous:
             new=[set(used[i])-set(previous.players[i].used) for i in range(2)]
             if round_no==previous.round:
@@ -1061,7 +1068,9 @@ class CanvasReader:
                         return None
             elif round_no==previous.round+1 and (submitted or (allow_mid_match and all(len(s)==1 for s in new))):
                 leader=1-previous.leader
-                if leader==1 and observed is None:
+                if awaiting and leader!=1:
+                    raise RecognitionError("Opponent's turn but we hold the initiative")
+                if leader==1 and observed is None and not awaiting:
                     if allow_mid_match:
                         return None
                     raise RecognitionError("Opponent lead has not been identified")

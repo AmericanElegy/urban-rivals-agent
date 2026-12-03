@@ -1,7 +1,9 @@
-"""VOD mode: recorded-stream frames (older "Urban Rivals World" web client).
+"""VOD mode: recorded-stream frames.
 
-Fixtures are single frames from "Simple_dead - Urban Rivals Play EFC 09/25
-part 36" (1280x606), not video files.
+vod_*.png are single frames from "Simple_dead - Urban Rivals Play EFC 09/25
+part 36" (older "Urban Rivals World" client, 1280x606). modern_overlay_r1.png
+is a 1280x720 frame of the newer client from a Mini__Macho stream, with the
+webcam/chat column blacked out. Not video files.
 """
 import json
 import tempfile
@@ -13,7 +15,8 @@ import numpy as np
 from urban_rivals.engine import Card, Move, Player, State, resolve
 from urban_rivals.recorder import MatchRecorder
 from urban_rivals.vision import Board
-from urban_rivals.vod import TaggedRecorder, VodScanner, find_panel, table
+from urban_rivals.vod import (TaggedRecorder, VodScanner, banner_geometry, crop_canvas,
+                              find_panel, table)
 
 FRAMES = Path(__file__).parent / "fixtures" / "frames"
 
@@ -43,6 +46,56 @@ class PanelTests(unittest.TestCase):
 
     def test_no_panel_in_blank_frame(self):
         self.assertIsNone(find_panel(np.zeros((606, 1280, 3), np.uint8)))
+
+
+def quad(x1, y1, x2, y2):
+    return [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
+
+
+class CanvasFitTests(unittest.TestCase):
+    def test_banner_ends_give_scale_and_offset(self):
+        # Reference banner scaled by .5 and moved to (100, 40).
+        found = [(quad(100 + 389 / 2, 40 + 360 / 2, 100 + 564 / 2, 40 + 386 / 2), "ROUND 1/4", .99),
+                 (quad(100 + 841 / 2, 40 + 361 / 2, 100 + 922 / 2, 40 + 387 / 2), "00:45", .99)]
+        x0, y0, scale = banner_geometry(found)
+        self.assertAlmostEqual(scale, .5, places=3)
+        self.assertAlmostEqual(x0, 100, delta=1)
+        self.assertAlmostEqual(y0, 40, delta=1)
+
+    def test_clock_on_another_line_or_scale_is_ignored(self):
+        round_text = (quad(389, 360, 564, 386), "ROUND 2/4", .99)
+        # The HUD clock in the top-right corner is not the banner's.
+        self.assertIsNone(banner_geometry([round_text, (quad(1079, 19, 1150, 51), "02:04", .99)]))
+        # Same line but far away: the implied scale disagrees with the text height.
+        self.assertIsNone(banner_geometry([round_text, (quad(2500, 360, 2600, 386), "00:45", .99)]))
+        self.assertIsNone(banner_geometry([round_text]))
+
+    def test_identity_crop_keeps_reference_canvas(self):
+        import cv2
+        frame = load("advisor_round1.png")
+        image = np.array(crop_canvas(frame, (0.0, 0.0, 1.0)))
+        self.assertTrue(np.array_equal(image, cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)))
+
+
+@unittest.skipUnless(rapidocr_available(), "needs local OCR model")
+class ModernFrameTests(unittest.TestCase):
+    def test_overlay_stream_frame_reads_full_board(self):
+        from urban_rivals.vod import ModernReader, locate_canvas
+        reader = ModernReader()
+        frame = load("modern_overlay_r1.png")
+        geometry = locate_canvas(frame, reader.ocr)
+        self.assertIsNotNone(geometry)
+        for got, want, tolerance in zip(geometry, (302, 2, .737), (4, 4, .01)):
+            self.assertAlmostEqual(got, want, delta=tolerance)
+        image = crop_canvas(frame, geometry)
+        reader.calibrate(image)
+        self.assertTrue(1300 <= 1318 / reader.hud_scale <= 1420)
+        board = reader.board(image, allow_mid_match=True)
+        ours, theirs = board.state.players
+        self.assertEqual((ours.life, ours.pillz, theirs.life, theirs.pillz), (14, 12, 14, 12))
+        self.assertEqual([c.name for c in ours.hand], ["Felynn", "Forty2", "Fowl", "Dark Sylth"])
+        self.assertEqual([c.name for c in theirs.hand], ["Bapho Ld", "Madabook", "Phelemon", "Tervel"])
+        self.assertEqual((board.state.round, board.observed_card), (1, 1))
 
 
 @unittest.skipUnless(rapidocr_available(), "needs local OCR model")
@@ -111,6 +164,23 @@ class WorldFrameTests(unittest.TestCase):
         read 17 in every frame of this round."""
         self.assertEqual(self.reader.read_resources(self.image("vod_life_beside_heart.png")),
                          {"our_life": 14, "opponent_life": 12, "our_pillz": 8, "opponent_pillz": 9})
+
+    def test_round_four_opens_on_opponents_turn(self):
+        # The opponent leads round 4 and the match ends right after, so the
+        # only round-4 board shown says "OPPONENT'S TURN". A seasonal pop-up
+        # also covers the "ROUND" label; the digit alone is read.
+        before = self.reader.board(self.image("vod_r3_before_r4.png"), None, None, allow_mid_match=True)
+        self.assertEqual(before.state.round, 3)
+        image = self.image("vod_r4_opponents_turn.png")
+        self.assertEqual(self.reader.banner(image), "ROUND 4 / 4 OPPONENT'S TURN")
+        # Without the previous round we cannot tell this from the banner
+        # shown after our own play (bet already taken off our pillz).
+        self.assertIsNone(self.reader.board(image, None, None, allow_mid_match=True))
+        board = self.reader.board(image, before.state, None, allow_mid_match=True)
+        ours, theirs = board.state.players
+        self.assertEqual((board.state.round, board.state.leader), (4, 1))
+        self.assertEqual((ours.life, ours.pillz, theirs.life, theirs.pillz), (15, 2, 9, 9))
+        self.assertEqual((ours.used, theirs.used), ((0, 2, 3), (0, 1, 2)))
 
     def test_stake_panel_and_result_screens(self):
         self.assertTrue(self.reader.stake_open(self.image("vod_stake_panel.png")))

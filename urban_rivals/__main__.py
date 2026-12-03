@@ -35,6 +35,7 @@ def main():
     parser.add_argument("--mode", default="vod", help="vod: game mode written on each row (e.g. efc)")
     parser.add_argument("--start", type=float, default=0.0, help="vod: first second of video to read")
     parser.add_argument("--end", type=float, help="vod: last second of video to read")
+    parser.add_argument("--client", default="auto", choices=("auto", "world", "modern"), help="vod: which web client the video shows")
     args = parser.parse_args()
     try:
         if args.command=="vod":
@@ -47,7 +48,7 @@ def main():
             if args.fps<=0:
                 raise ValueError("--fps must be positive")
             from .vod import scan, table
-            rows=scan(args.state,args.out,args.fps,args.debug_dir,args.mode,args.start,args.end)
+            rows=scan(args.state,args.out,args.fps,args.debug_dir,args.mode,args.start,args.end,client=args.client)
             print(table(rows))
             print(f"{sum(r['type']=='round' for r in rows)} rounds, "
                   f"{sum(r['type']=='result' for r in rows)} results appended to {args.out}")
