@@ -8,7 +8,8 @@ Simple_dead part 71 (newer client, HUD at the window edges, outside the
 board), with the middle blacked out. modern_card_defeat_text.jpg and
 modern_victory.jpg are frames from part 60. world_full_screen_r1.jpg is a
 full-screen World frame from part 32. modern_bar_hud_r2.jpg is from part 55
-(banner at the top, life/pillz bars). Not video files.
+(banner at the top, life/pillz bars). modern_poisoned_hud.jpg is a part 60
+frame whose opponent heart is green (poisoned), middle blacked out. Not video files.
 """
 import json
 import tempfile
@@ -160,6 +161,10 @@ class ModernFrameTests(unittest.TestCase):
         reader.frame_hud = True
         self.assertEqual(reader.read_resources(None),
                          {"opponent_life": 8, "opponent_pillz": 9, "our_life": 11, "our_pillz": 6})
+        # A poisoned player's heart is green.
+        reader.frame = load("modern_poisoned_hud.jpg")
+        self.assertEqual(reader.read_resources(None),
+                         {"opponent_life": 13, "opponent_pillz": 11, "our_life": 16, "our_pillz": 10})
         # The ability "Defeat: +2 Life" is not the match result; the title is.
         reader.frame = load("modern_card_defeat_text.jpg")
         self.assertIsNone(reader.result(None))

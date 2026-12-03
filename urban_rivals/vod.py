@@ -625,12 +625,16 @@ def frame_hud_boxes(frame, bar=False):
     hue, sat, val = hsv[..., 0], hsv[..., 1], hsv[..., 2]
     red = (((hue < 8) | (hue > 172)) & (sat > 150) & (val > 150)).astype("uint8") * 255
     purple = ((hue >= 125) & (hue <= 160) & (sat > 120) & (val > 120)).astype("uint8") * 255
+    # A poisoned player's heart is drawn green.
+    green = ((hue >= 45) & (hue <= 85) & (sat > 80) & (val > 170)).astype("uint8") * 255
     boxes = {}
     rows = (("top", (0, int(.05 * H))), ("bottom", (int(.94 * H), H)))
     if bar:
         rows = (("top", (0, int(.07 * H))), ("bottom", (int(.93 * H), H)))
     for row, (top, bottom) in rows:
         hearts = _icons(red, top, bottom, .007 * H, .035 * H, .55)
+        if not hearts:
+            hearts = _icons(green, top, bottom, .007 * H, .035 * H, .55)
         if bar:
             # Card art can add red or purple specks: keep the one heart and
             # pill icon that share the HUD's line.
