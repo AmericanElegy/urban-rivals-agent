@@ -16,7 +16,7 @@ def sample(advice, rng):
 def main():
     parser = argparse.ArgumentParser(description="Urban Rivals local strategy agent")
     parser.add_argument("command", choices=("advise", "simulate", "serve", "inspect", "replay", "verify-match", "verify-log", "coverage", "reference",
-                                                 "selfplay", "train-value", "arena", "vod"))
+                                                 "selfplay", "train-value", "arena", "vod", "vod-stats"))
     parser.add_argument("state", nargs="?", help="State JSON, canvas PNG, or manifest for the selected command")
     parser.add_argument("--side", type=int, choices=(0, 1), default=0)
     parser.add_argument("--observed-card", type=int)
@@ -38,6 +38,12 @@ def main():
     parser.add_argument("--client", default="auto", choices=("auto", "world", "modern"), help="vod: which web client the video shows")
     args = parser.parse_args()
     try:
+        if args.command=="vod-stats":
+            # python -m urban_rivals vod-stats [rows.jsonl]: how real players bid.
+            from .human_stats import report
+            from .recorder import load_rounds
+            print(report(load_rounds(args.state or Path("local") / "matches.jsonl")))
+            return
         if args.command=="vod":
             # python -m urban_rivals vod <video> [--out local/matches.jsonl] [--fps 2] [--debug-dir local/vod-debug]
             # Reads a recorded match video; never clicks and never goes online.
