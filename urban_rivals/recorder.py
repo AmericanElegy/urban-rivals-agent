@@ -56,8 +56,12 @@ class MatchRecorder:
         except OSError:
             pass  # recording must never stop play
 
-    def round(self, match_id: str, mode: str, before: State, after: State, spent) -> dict | None:
-        """Record the round that turned `before` into `after` (one card each)."""
+    def round(self, match_id: str, mode: str, before: State, after: State, spent,
+              final: bool = False) -> dict | None:
+        """Record the round that turned `before` into `after` (one card each).
+
+        final: the match's last round, reconstructed by the engine (no board
+        follows it); marked so it can be told apart."""
         new = [set(after.players[i].used) - set(before.players[i].used) for i in range(2)]
         if any(len(s) != 1 for s in new):
             return None
@@ -76,6 +80,8 @@ class MatchRecorder:
             "played": [ours_i, theirs_i], "pillz": [ours_p, theirs_p], "fury": list(fury),
             "winner": None if won is None else (0 if won else 1),
         }
+        if final:
+            entry["final"] = True
         self._write(entry)
         return entry
 

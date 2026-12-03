@@ -976,6 +976,70 @@ class VodScanner:
         self.rounds = 0
         self.dense = False
         self._result_checked = float("-inf")
+        self._hud_checked = float("-inf")
+        self._hud_seen = None      # last life/pillz read during the current round
+        self.post_bid = None       # the same read twice in a row: pillz after the bids
+
+    def _note_hud(self, image, t) -> None:
+        """Between the boards, the HUD shows pillz already moved into the bids.
+        Kept for the match's last round, which no board follows."""
+        if t - self._hud_checked < 1.5:
+            return
+        self._hud_checked = t
+        read = getattr(self.reader, "read_resources", None)
+        if read is None:
+            return
+        try:
+            values = read(image)
+        except RecognitionError:
+            return
+        before = self.state.players
+        reading = ((values["our_life"], values["opponent_life"]), (values["our_pillz"], values["opponent_pillz"]))
+        if not all(0 <= reading[0][i] <= before[i].life and 0 <= reading[1][i] <= before[i].pillz for i in range(2)):
+            return
+        if reading == self._hud_seen:
+            self.post_bid = reading
+        self._hud_seen = reading
+
+    def _final_round(self, result: str) -> None:
+        """Record the last round from the board before it, the pillz left
+        after the bids, and the match result: only if exactly one choice of
+        cards and Fury reproduces the result in the engine."""
+        from .engine import Move, resolve
+        state, seen = self.state, self.post_bid
+        if state is None or seen is None or result not in ("victory", "defeat"):
+            return
+        spent = [state.players[i].pillz - seen[1][i] for i in range(2)]
+        options = []
+        for side in range(2):
+            p = state.players[side]
+            cards = [i for i in range(len(p.hand)) if i not in p.used]
+            furies = (False, True) if spent[side] >= 3 else (False,)
+            options.append([Move(c, spent[side] - 3 * f, f) for c in cards for f in furies])
+        fits = []
+        for ours in options[0]:
+            for theirs in options[1]:
+                try:
+                    after = resolve(state, ours, theirs)
+                except ValueError:
+                    continue
+                us, them = after.players[0].life, after.players[1].life
+                if not after.terminal:
+                    continue
+                if (us > them) != (result == "victory") or us == them:
+                    continue
+                fits.append((ours, theirs, after))
+        cards = {(o.card, th.card) for o, th, _ in fits}
+        if len(cards) != 1:
+            return
+        ours, theirs, after = fits[0]
+        if len({(o.fury, th.fury) for o, th, _ in fits}) != 1:
+            # Fury changes the bid; with more than one fit the bid is unknown.
+            return
+        bids = [[None] * len(state.players[i].hand) for i in range(2)]
+        bids[0][ours.card], bids[1][theirs.card] = ours.pillz, theirs.pillz
+        if self.recorder.round(self.match_id, self.mode, state, after, bids, final=True) is not None:
+            self.rounds += 1
 
     def _want_dense(self, image) -> bool:
         """Sample faster while a round board is up but not yet accepted: the
@@ -984,6 +1048,7 @@ class VodScanner:
         return bool(match) and (self.state is None or int(match[1]) != self.state.round)
 
     def _new_match(self):
+        self.post_bid = self._hud_seen = None
         self.state = None
         self.candidate = None
         self.reader.initial_hand = None
@@ -1019,6 +1084,8 @@ class VodScanner:
             self.candidate = None
             self.misses += 1
             self.dense = self._want_dense(image)
+            if self.state is not None and not self.finished and not self.reader.banner(image):
+                self._note_hud(image, t)
             # The result screen stays up for seconds: check it every 2 s.
             if (not self.dense and not self.reader.banner(image)
                     and t - self._result_checked >= 2.0):
@@ -1027,6 +1094,7 @@ class VodScanner:
                 if result is not None:
                     self.misses = 0
                     if self.state is not None and not self.finished:
+                        self._final_round(result)
                         self.recorder.finish(self.match_id, self.mode, result)
                         self.finished = True
                     self.state = None
@@ -1066,6 +1134,8 @@ class VodScanner:
                         stem = stem[:25] + "~" + stem[-30:]
                     image.save(self.debug_dir / f"{stem}_{t:07.1f}_r{entry['round']}.png")
         if self.state is None or board.state.round >= self.state.round:
+            if self.state is None or board.state.round > self.state.round:
+                self.post_bid = self._hud_seen = None
             self.state = board.state
         self.dense = False
 

@@ -353,6 +353,34 @@ class ScannerTests(unittest.TestCase):
         rows = self.run_script([first, first, second, None])
         self.assertEqual(rows, [])
 
+    def final_rows(self, state, post_bid, result):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "matches.jsonl"
+            scanner = VodScanner(FakeReader([]), TaggedRecorder(MatchRecorder(out), "stream.mkv"))
+            scanner.state, scanner.post_bid = state, post_bid
+            scanner._final_round(result)
+            return [json.loads(l) for l in out.read_text().splitlines()] if out.exists() else []
+
+    def test_last_round_rebuilt_from_pillz_after_bids_and_result(self):
+        # Round 4: one card left each. We bid all 5 (D: 5 x 6 = 30) against
+        # their 2 (H: 8 x 3 = 24) and win; Fury (2 + Fury: 15) would lose.
+        state = State((Player(OURS, 6, 5, used=(0, 1, 2)), Player(THEIRS, 4, 2, used=(0, 1, 2))),
+                      leader=0, round=4, day=True)
+        rows = self.final_rows(state, ((6, 4), (0, 0)), "victory")
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0]["final"])
+        self.assertEqual((rows[0]["played"], rows[0]["pillz"], rows[0]["fury"]), ([3, 3], [5, 2], [False, False]))
+        # A result the engine cannot reproduce writes nothing.
+        self.assertEqual(self.final_rows(state, ((6, 4), (0, 0)), "defeat"), [])
+        # Without pillz read after the bids there is nothing to rebuild.
+        self.assertEqual(self.final_rows(state, None, "victory"), [])
+
+    def test_last_round_with_several_possible_cards_is_not_guessed(self):
+        # Round 2 knock-out: several card pairs explain the result.
+        state = State((Player(OURS, 14, 12, used=(0,)), Player(THEIRS, 3, 12, used=(0,))),
+                      leader=0, round=2, day=True)
+        self.assertEqual(self.final_rows(state, ((14, 3), (8, 12)), "victory"), [])
+
     def test_result_without_a_read_match_is_not_recorded(self):
         self.assertEqual(self.run_script(["defeat"] * 5 + [None]), [])
 
