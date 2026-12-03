@@ -149,7 +149,7 @@ class LocalOCR:
         # Stats use white digits over colored icons. Remove those colored icons
         # before OCR rather than accepting a low-confidence guess at a digit.
         pixels=np.array(crop)
-        if palette not in ("white","attack","damage"):
+        if palette not in ("white","attack","damage","yellow"):
             raise ValueError("Unknown numeric palette")
         r,g,b=pixels.astype("float32").transpose(2,0,1)
         from PIL import ImageOps
@@ -161,6 +161,9 @@ class LocalOCR:
                 ink=(b>threshold)&(b>r*1.2)&(g<b*.65)&(r>g*1.2)
             elif palette=="damage":
                 ink=(r>threshold)&(g<r*.65)&(b>50)&(b<r*.8)
+            elif palette=="yellow":
+                # Bright yellow fading to orange at the bottom of a glyph.
+                ink=(r>threshold)&(g>threshold*.5)&(b<g*.6)
             else:
                 ink=pixels.min(axis=2)>threshold
             white=ink.astype("uint8")*255

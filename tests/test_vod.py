@@ -7,7 +7,8 @@ webcam/chat column blacked out. modern_frame_hud.png is a 1036x720 frame from
 Simple_dead part 71 (newer client, HUD at the window edges, outside the
 board), with the middle blacked out. modern_card_defeat_text.jpg and
 modern_victory.jpg are frames from part 60. world_full_screen_r1.jpg is a
-full-screen World frame from part 32. Not video files.
+full-screen World frame from part 32. modern_bar_hud_r2.jpg is from part 55
+(banner at the top, life/pillz bars). Not video files.
 """
 import json
 import tempfile
@@ -124,6 +125,27 @@ class ModernFrameTests(unittest.TestCase):
         self.assertEqual([c.name for c in ours.hand], ["Felynn", "Forty2", "Fowl", "Dark Sylth"])
         self.assertEqual([c.name for c in theirs.hand], ["Bapho Ld", "Madabook", "Phelemon", "Tervel"])
         self.assertEqual((board.state.round, board.observed_card), (1, 1))
+
+    def test_banner_at_top_and_bar_hud(self):
+        """Simple_dead part 55: "Round n/4 · mm:ss" and "Opponent's turn" at
+        the top, "Your turn" at the bottom, life/pillz at the ends of bars
+        (pillz in yellow), and card rows squeezed together."""
+        from urban_rivals.vod import ModernReader, crop_canvas, frame_hud_boxes, locate_canvas
+        reader = ModernReader()
+        frame = load("modern_bar_hud_r2.jpg")
+        self.assertIsNotNone(frame_hud_boxes(frame, bar=True))
+        geometry = locate_canvas(frame, reader.ocr)
+        for got, want, tolerance in zip(geometry, (-.7, 60.8, .763), (4, 4, .01)):
+            self.assertAlmostEqual(got, want, delta=tolerance)
+        reader.frame = frame
+        image = crop_canvas(frame, geometry)
+        self.assertEqual(reader.banner(image), "ROUND 2/4 YOUR TURN")
+        self.assertTrue(reader.top_banner)
+        board = reader.board(image, allow_mid_match=True)
+        ours, theirs = board.state.players
+        self.assertEqual((ours.life, ours.pillz, theirs.life, theirs.pillz), (14, 6, 9, 8))
+        self.assertEqual([c.name for c in ours.hand], ["Brainda", "Dr Sheleto", "Igniss", "Klawz"])
+        self.assertEqual(board.state.round, 2)
 
     def test_hud_at_window_edges_is_read_from_the_frame(self):
         from urban_rivals.vod import ModernReader, frame_hud_boxes

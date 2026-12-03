@@ -508,6 +508,13 @@ def names_geometry(found, banner):
     slots = [round((x - first) / step) for x in xs]
     if max(slots) > 3 or any(abs(x - first - k * step) > .15 * step for x, k in zip(xs, slots)):
         return None
+    # Cards scale with the name spacing; some windows also squeeze the rows
+    # together (parts 53-56), so prefer the spacing when it spans the row.
+    if max(slots) >= 2:
+        mean_k, mean_x = sum(slots) / len(slots), sum(xs) / len(xs)
+        spacing = (sum((k - mean_k) * (x - mean_x) for k, x in zip(slots, xs))
+                   / sum((k - mean_k) ** 2 for k in slots))
+        scale = spacing / NAME_STEP
     # The leftmost name may not be the first card: pick the slot shift that
     # centres the board on the banner, which is centred in both layouts.
     centre = (BANNER_ROUND_LEFT + BANNER_TIMER_RIGHT) / 2
@@ -522,12 +529,27 @@ def names_geometry(found, banner):
     return best[1], y0, scale
 
 
+def top_banner_geometry(found, shape):
+    """Board geometry for windows with "Round n/4 · mm:ss" at the top of the
+    frame and no middle banner (Simple_dead parts 53-56): fitted from the
+    card names, with the rows split at 38% of the height and the board
+    centred."""
+    height, width = shape[:2]
+    if not any(float(score) >= .8 and re.search(r"Round\s*[1-4]\s*/\s*4", text, re.I)
+               and max(p[1] for p in points) < .1 * height for points, text, score in found):
+        return None
+    scale = height / REF_H
+    centre = (BANNER_ROUND_LEFT + BANNER_TIMER_RIGHT) / 2
+    guess = (width / 2 - centre * scale, .38 * height - BANNER_CY * scale, scale)
+    return names_geometry(found, guess)
+
+
 def locate_canvas(frame, ocr):
     """Board geometry in a BGR frame of the newer client, or None."""
     found = _full_ocr(ocr, frame)
     banner = banner_geometry(found)
     if banner is None:
-        return None
+        return top_banner_geometry(found, frame.shape)
     names = names_geometry(found, banner)
     if names is not None and abs(names[2] / banner[2] - 1) > .04:
         return names
@@ -574,30 +596,73 @@ def _vote_numbers(reader, image, boxes):
     return values
 
 
-def frame_hud_boxes(frame):
-    """Life/pillz boxes (frame fractions) located from the red heart icons.
+def _icons(mask, top, bottom, low, high, fill):
+    """(x, y, w, h) of roughly square blobs `low`..`high` px tall in rows top..bottom."""
+    import cv2
+    count, _, stats, _ = cv2.connectedComponentsWithStats(mask[top:bottom])
+    return [(x, y + top, w, h) for x, y, w, h, area in stats[1:count]
+            if low <= h <= high and .6 <= w / h <= 1.6 and area / (w * h) > fill]
+
+
+def frame_hud_boxes(frame, bar=False):
+    """Life/pillz boxes (frame fractions) located from the HUD icons.
 
     Some newer-client windows are taller than the board, so the HUD sits at
-    the window edges, outside the fitted canvas. Top row (opponent): heart,
-    life, then pillz to its right; bottom row (us): pillz, then heart and
-    life. Offsets are in heart widths, measured on Simple_dead parts 57-71.
-    None unless exactly one heart is found in each row."""
+    the window edges, outside the fitted canvas. Offsets are in icon widths.
+
+    bar=False (Simple_dead parts 57-71): top row (opponent) heart, life,
+    pillz to its right; bottom row (us) pillz, then heart and life. Located
+    from the red hearts.
+
+    bar=True (parts 53-56): life and pillz at the two ends of a bar; pillz
+    (yellow digits) follow the pill icon on both rows, our life comes before
+    its heart. Located from the hearts and the pill icons' purple half.
+
+    None unless exactly one icon of each kind is found in each row."""
     import cv2
     H, W = frame.shape[:2]
     hsv = cv2.cvtColor(frame, cv2.COLOR_BGR2HSV)
-    red = (((hsv[..., 0] < 8) | (hsv[..., 0] > 172)) & (hsv[..., 1] > 150) & (hsv[..., 2] > 150)).astype("uint8") * 255
+    hue, sat, val = hsv[..., 0], hsv[..., 1], hsv[..., 2]
+    red = (((hue < 8) | (hue > 172)) & (sat > 150) & (val > 150)).astype("uint8") * 255
+    purple = ((hue >= 125) & (hue <= 160) & (sat > 120) & (val > 120)).astype("uint8") * 255
     boxes = {}
-    for row, (top, bottom) in (("top", (0, int(.05 * H))), ("bottom", (int(.94 * H), H))):
-        count, _, stats, _ = cv2.connectedComponentsWithStats(red[top:bottom])
-        hearts = [(x, y + top, w, h) for x, y, w, h, area in stats[1:count]
-                  if .007 * H <= h <= .035 * H and .8 <= w / h <= 1.6 and area / (w * h) > .55]
+    rows = (("top", (0, int(.05 * H))), ("bottom", (int(.94 * H), H)))
+    if bar:
+        rows = (("top", (0, int(.07 * H))), ("bottom", (int(.93 * H), H)))
+    for row, (top, bottom) in rows:
+        hearts = _icons(red, top, bottom, .007 * H, .035 * H, .55)
+        if bar:
+            # Card art can add red or purple specks: keep the one heart and
+            # pill icon that share the HUD's line.
+            pills = _icons(purple, top, bottom, .005 * H, .02 * H, .4)
+            pairs = [(heart, pill) for heart in hearts for pill in pills
+                     if abs(heart[1] + heart[3] / 2 - pill[1] - pill[3] / 2) <= .012 * H]
+            if len(pairs) != 1:
+                return None
+            hearts, pills = [pairs[0][0]], [pairs[0][1]]
         if len(hearts) != 1:
             return None
         x, y, w, h = hearts[0]
         cy = y + h / 2
         y1, y2 = (cy - 1.3 * h) / H, (cy + 1.3 * h) / H
-        life = ((x + w) / W, y1, (x + 4.3 * w) / W, y2)
-        pillz = ((x + 7.4 * w) / W, y1, (x + 10.6 * w) / W, y2) if row == "top" else                 ((x - 5.75 * w) / W, y1, (x - 2.3 * w) / W, y2)
+        if bar:
+            # Small hearts here; their red is often cut short, so size by
+            # the larger side.
+            u = max(w, h)
+            y1, y2 = (cy - 1.8 * u) / H, (cy + 1.8 * u) / H
+            life = ((x - 5.4 * u) / W, y1, (x - .5 * u) / W, y2) if row == "bottom" else                 ((x + 1.3 * u) / W, y1, (x + 5.6 * u) / W, y2)
+        else:
+            life = ((x + w) / W, y1, (x + 4.3 * w) / W, y2)
+        if bar:
+            px, py, pw, ph = pills[0]
+            pcy = py + ph / 2
+            # The bar's yellow may enter on the right; the digit reader drops
+            # shapes touching the box edge.
+            pillz = ((px + 2.3 * pw) / W, (pcy - 2.6 * ph) / H, (px + 9 * pw) / W, (pcy + 2.6 * ph) / H)
+        elif row == "top":
+            pillz = ((x + 7.4 * w) / W, y1, (x + 10.6 * w) / W, y2)
+        else:
+            pillz = ((x - 5.75 * w) / W, y1, (x - 2.3 * w) / W, y2)
         who = "opponent" if row == "top" else "our"
         boxes[f"{who}_life"], boxes[f"{who}_pillz"] = life, pillz
     return boxes
@@ -619,6 +684,34 @@ class ModernReader(CanvasReader):
         self.calibrated = False
         self.frame = None          # the whole video frame (BGR), set by VodScanner
         self.frame_hud = False     # life/pillz read from the frame, not the canvas
+        self.top_banner = None     # banner at the top of the frame (parts 53-56); None: not known yet
+
+    def _top(self):
+        """(banner text, seconds) for windows that show "Round n/4 · mm:ss"
+        and "Opponent's turn" at the top of the frame and "Your turn" at the
+        bottom (cached per frame)."""
+        import cv2
+        from PIL import Image
+        cached = getattr(self, "_top_cache", None)
+        if cached is not None and cached[0] is self.frame:
+            return cached[1]
+        found = ("", None)
+        if self.frame is not None:
+            strip = Image.fromarray(cv2.cvtColor(self.frame[:int(.08 * self.frame.shape[0])], cv2.COLOR_BGR2RGB))
+            text = self.text(strip, (.35, 0, 1, 1), .7)
+            shown = re.search(r"Round\s*([1-4])\s*/\s*4", text, re.I)
+            clock = re.search(r"(\d\d):(\d\d)", text)
+            label = "OPPONENT'S TURN" if "opponentsturn" in normalize(text) else ""
+            if shown and not label:
+                # "Your turn" is drawn at the bottom, beside our pillz.
+                height = self.frame.shape[0]
+                bottom = Image.fromarray(cv2.cvtColor(self.frame[int(.92 * height):], cv2.COLOR_BGR2RGB))
+                if "yourturn" in normalize(self.text(bottom, (.1, 0, .6, 1), .7)):
+                    label = "YOUR TURN"
+            if shown and label:
+                found = (f"ROUND {shown[1]}/4 {label}", int(clock[1]) * 60 + int(clock[2]) if clock else None)
+        self._top_cache = (self.frame, found)
+        return found
 
     def _frame_resources(self):
         """Life/pillz read off the whole frame (see frame_hud_boxes): the
@@ -628,12 +721,16 @@ class ModernReader(CanvasReader):
         from PIL import Image
         if self.frame is None:
             raise RecognitionError("No frame for the HUD")
-        boxes = frame_hud_boxes(self.frame)
+        bar = bool(self.top_banner)
+        boxes = frame_hud_boxes(self.frame, bar=bar)
         if boxes is None:
-            raise RecognitionError("HUD hearts not found")
+            raise RecognitionError("HUD icons not found")
         image = Image.fromarray(cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB))
         values = {}
         for name, box in boxes.items():
+            if bar and name.endswith("pillz"):
+                values[name] = self._agreeing_yellow(image, box)
+                continue
             values[name] = self._agreeing_number(image, box)
             voted, _ = _vote_number(self, image, box)
             if voted is not None and voted != values[name]:
@@ -641,6 +738,28 @@ class ModernReader(CanvasReader):
         if any(not 0 <= v <= 50 for v in values.values()):
             raise RecognitionError(f"Implausible life/pillz: {values}")
         return values
+
+    def _agreeing_yellow(self, image, box):
+        """Yellow digits (pillz in the bar layout), steady when nudged.
+
+        These digits are about 12 px tall and rarely score .95, so a
+        unanimous set of at least six reads (one of them .85+) also counts."""
+        step = 1.5 / image.size[0]
+        values = []
+        for nudge in (0, -step, step):
+            try:
+                text = self.ocr.number(image, (box[0] + nudge, box[1], box[2] + nudge, box[3]), palette="yellow")
+            except RecognitionError:
+                text = ""
+            if not text:
+                reads = getattr(self.ocr, "last_number_evidence", None) or []
+                if (len(reads) >= 6 and len({t for t, _ in reads}) == 1
+                        and max(score for _, score in reads) >= .85):
+                    text = reads[0][0]
+            values.append(int(text) if re.fullmatch(r"\d{1,2}", text) else None)
+        if values[0] is None or values.count(values[0]) < 2:
+            raise RecognitionError(f"Pillz unreadable: {values!r}")
+        return values[0]
 
     def _resource_boxes(self):
         return [(name, self.hud_box(box, ax, ay)) for name, box, ax, ay in self.RESOURCE_BOXES]
@@ -659,6 +778,12 @@ class ModernReader(CanvasReader):
 
     def calibrate(self, image):
         self.frame_hud = False
+        if self.top_banner:
+            # This window keeps the HUD at the frame's edges.
+            self._frame_resources()
+            self.frame_hud = True
+            self.calibrated = True
+            return getattr(self, "hud_scale", 1.0)
         reads = []
         for width in self.WIDTHS:
             self.set_canvas_css_width(width)
@@ -692,6 +817,8 @@ class ModernReader(CanvasReader):
         return self.hud_scale
 
     def turn_seconds(self, image):
+        if self.top_banner:
+            return self._top()[1]
         # The clock is part of the banner, which the canvas fit already
         # scales; never let it reset the calibrated HUD scale.
         return parse_timer(self.precise_text(image, (.62, .46, .74, .55), .8))
@@ -702,7 +829,15 @@ class ModernReader(CanvasReader):
         cached = getattr(self, "_banner_cache", None)
         if cached is not None and cached[0] is image:
             return cached[1]
-        text = self.text(image, (.20, .46, .80, .55), .8)
+        if self.top_banner:
+            text = self._top()[0]
+        else:
+            text = self.text(image, (.20, .46, .80, .55), .8)
+            if re.search(r"ROUND\s*\d", text, re.I):
+                self.top_banner = False
+            elif self.top_banner is None and self._top()[0]:
+                self.top_banner = True
+                text = self._top()[0]
         self._banner_cache = (image, text)
         return text
 
