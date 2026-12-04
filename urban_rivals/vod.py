@@ -973,6 +973,7 @@ class VodScanner:
     debug_dir: Path | None = None
     redetect_after: int = 40          # unreadable frames before looking for the panel again
     min_gap: float = .45              # seconds between the two matching reads
+    rebuild_final: bool = False       # _final_round: off until its pillz read is reliable
     keep_candidate: float = 4.0       # a failed read in between does not drop a reading this young
     layout: object = None             # WorldLayout (default) or ModernLayout
     panel: object = None              # geometry from detect_client, if known
@@ -1019,7 +1020,16 @@ class VodScanner:
         cards and Fury reproduces the result in the engine."""
         from .engine import Move, resolve
         state, seen = self.state, self.post_bid
+        if not self.rebuild_final:
+            # Off: a spot check against the video found the HUD pillz read
+            # before the bids were taken (opponent bid 3, rebuilt as 0), and
+            # the engine still found a "unique" fit.
+            return
         if state is None or seen is None or result not in ("victory", "defeat"):
+            return
+        if any(len(p.hand) - len(p.used) != 1 for p in state.players):
+            # Only when one card is left each: before that, a missed board
+            # looks the same as a knock-out, and the engine would invent one.
             return
         spent = [state.players[i].pillz - seen[1][i] for i in range(2)]
         options = []

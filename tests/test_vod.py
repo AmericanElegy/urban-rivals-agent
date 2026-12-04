@@ -405,7 +405,8 @@ class ScannerTests(unittest.TestCase):
     def final_rows(self, state, post_bid, result):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "matches.jsonl"
-            scanner = VodScanner(FakeReader([]), TaggedRecorder(MatchRecorder(out), "stream.mkv"))
+            scanner = VodScanner(FakeReader([]), TaggedRecorder(MatchRecorder(out), "stream.mkv"),
+                                 rebuild_final=True)
             scanner.state, scanner.post_bid = state, post_bid
             scanner._final_round(result)
             return [json.loads(l) for l in out.read_text().splitlines()] if out.exists() else []
@@ -429,6 +430,11 @@ class ScannerTests(unittest.TestCase):
         state = State((Player(OURS, 14, 12, used=(0,)), Player(THEIRS, 3, 12, used=(0,))),
                       leader=0, round=2, day=True)
         self.assertEqual(self.final_rows(state, ((14, 3), (8, 12)), "victory"), [])
+        # Even a single fitting knock-out is not trusted before round 4: a
+        # missed board ends the reading the same way.
+        state = State((Player(OURS, 14, 12, used=(0, 1)), Player(THEIRS, 2, 1, used=(0, 1))),
+                      leader=0, round=3, day=True)
+        self.assertEqual(self.final_rows(state, ((14, 0), (0, 0)), "victory"), [])
 
     def test_result_without_a_read_match_is_not_recorded(self):
         self.assertEqual(self.run_script(["defeat"] * 5 + [None]), [])
