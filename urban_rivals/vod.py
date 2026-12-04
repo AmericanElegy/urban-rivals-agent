@@ -863,7 +863,9 @@ class ModernReader(CanvasReader):
             text = self._top()[0]
         else:
             text = self.text(image, (.20, .46, .80, .55), .8)
-            if re.search(r"ROUND\s*\d", text, re.I):
+            # Only the full "ROUND n/4" banner: the top-banner window also
+            # flashes a bare "ROUND 2" splash mid-screen between rounds.
+            if re.search(r"ROUND\s*\d\s*/\s*4", text, re.I):
                 self.top_banner = False
             elif self.top_banner is None and self._top()[0]:
                 self.top_banner = True

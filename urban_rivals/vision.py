@@ -1024,9 +1024,11 @@ class CanvasReader:
                         # ties. Either may be unreadable, but not both.
                         # Our selected card is drawn enlarged, so its stars and
                         # stats sit lower than on a resting card.
-                        offsets=(0,self.SELECTED_DROP) if side==0 else (0,)
-                        # A raised opposing lead lifts its stars the same way.
-                        star_offsets=offsets if side==0 else (0,-self.SELECTED_DROP)
+                        # A raised opposing lead moves its stars and stats too:
+                        # up in most windows, down where it is also drawn
+                        # enlarged (part 55), so try both.
+                        offsets=(0,self.SELECTED_DROP) if side==0 else (0,-self.SELECTED_DROP,self.SELECTED_DROP)
+                        star_offsets=offsets
                         def optional(read,offsets=offsets):
                             for drop in offsets:
                                 try:
