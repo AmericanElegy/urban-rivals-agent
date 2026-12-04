@@ -9,7 +9,8 @@ board), with the middle blacked out. modern_card_defeat_text.jpg and
 modern_victory.jpg are frames from part 60. world_full_screen_r1.jpg is a
 full-screen World frame from part 32. modern_bar_hud_r2.jpg is from part 55
 (banner at the top, life/pillz bars). modern_poisoned_hud.jpg is a part 60
-frame whose opponent heart is green (poisoned), middle blacked out. Not video files.
+frame whose opponent heart is green (poisoned), middle blacked out;
+modern_poison_badge_hud.jpg adds the green POISON badge (top right). Not video files.
 """
 import json
 import tempfile
@@ -165,6 +166,10 @@ class ModernFrameTests(unittest.TestCase):
         reader.frame = load("modern_poisoned_hud.jpg")
         self.assertEqual(reader.read_resources(None),
                          {"opponent_life": 13, "opponent_pillz": 11, "our_life": 16, "our_pillz": 10})
+        # The green POISON badge is not a second heart.
+        reader.frame = load("modern_poison_badge_hud.jpg")
+        self.assertEqual(reader.read_resources(None),
+                         {"opponent_life": 11, "opponent_pillz": 9, "our_life": 12, "our_pillz": 10})
         # The ability "Defeat: +2 Life" is not the match result; the title is.
         reader.frame = load("modern_card_defeat_text.jpg")
         self.assertIsNone(reader.result(None))
@@ -323,7 +328,7 @@ class FakeReader:
 
 
 class ScannerTests(unittest.TestCase):
-    def run_script(self, script):
+    def run_script(self, script, step=.5):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "matches.jsonl"
             recorder = TaggedRecorder(MatchRecorder(out), "stream.mkv")
@@ -331,7 +336,7 @@ class ScannerTests(unittest.TestCase):
             scanner.panel = (0, 0, 64, 36)
             frame = np.zeros((36, 64, 3), np.uint8)
             for i in range(len(script)):
-                scanner.frame(frame, 10.0 + i / 2)
+                scanner.frame(frame, 10.0 + i * step)
                 scanner.reader.next_frame()
             lines = [json.loads(l) for l in out.read_text().splitlines()] if out.exists() else []
         return lines
@@ -346,10 +351,49 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(rows[0]["played"], [0, 2])
         self.assertEqual(rows[0]["pillz"], [3, 4])
         self.assertEqual(rows[0]["source"], "stream.mkv")
-        self.assertEqual(rows[0]["t"], 12.5)          # the second matching read
+        # A failed read in between does not drop the first one.
+        self.assertEqual(rows[0]["t"], 12.0)          # the second matching read
         self.assertEqual(rows[1]["result"], "victory")
         self.assertEqual(rows[0]["match"], rows[1]["match"])
         self.assertIn("A 3p", table(rows))
+
+    def test_three_quick_reads_are_enough(self):
+        after = resolve(START, Move(0, 3), Move(2, 4))
+        first = Board(START, None, 60, ((None,) * 4, (None,) * 4))
+        second = Board(after, 0, 60, ((3, None, None, None), (None, None, 4, None)))
+        self.assertEqual(self.run_script([first] * 3 + [second] * 2 + [None] * 4, step=.2), [])
+        rows = self.run_script([first] * 3 + [second] * 3 + [None] * 4, step=.2)
+        self.assertEqual([r["round"] for r in rows], [1])
+
+    def test_board_read_twice_just_before_the_result_counts(self):
+        after = resolve(START, Move(0, 3), Move(2, 4))
+        first = Board(START, None, 60, ((None,) * 4, (None,) * 4))
+        second = Board(after, 0, 60, ((3, None, None, None), (None, None, 4, None)))
+        rows = self.run_script([first] * 3 + [second] * 2 + ["victory"] * 12, step=.2)
+        self.assertEqual([r["type"] for r in rows], ["round", "result"])
+        self.assertEqual(rows[0]["played"], [0, 2])
+
+    def test_missed_board_is_filled_only_when_one_order_fits(self):
+        from dataclasses import replace
+        first = Board(START, None, 60, ((None,) * 4, (None,) * 4))
+
+        def gap_board(ours, theirs, spent):
+            mid = resolve(START, *ours[0:1], *theirs[0:1])
+            end = resolve(mid, ours[1], theirs[1])
+            # Read across the gap: no winner, no running effects.
+            seen = replace(end, players=tuple(replace(p, last_won=None, effects=()) for p in end.players))
+            return Board(seen, None, 60, spent)
+
+        # B vs E with no pillz, then C vs F (5 pillz): only this order fits.
+        third = gap_board((Move(1, 0), Move(2, 0)), (Move(0, 0), Move(1, 5)),
+                          ((None, 0, 0, None), (0, 5, None, None)))
+        rows = self.run_script([first, first, third, third, None])
+        self.assertEqual([(r["round"], r["played"], r["pillz"], r.get("filled")) for r in rows],
+                         [(1, [1, 0], [0, 0], True), (2, [2, 1], [0, 5], True)])
+        # We win both rounds: every order gives the same totals, so nothing.
+        ambiguous = gap_board((Move(0, 3), Move(3, 5)), (Move(2, 4), Move(1, 2)),
+                              ((3, None, None, 5), (None, 2, 4, None)))
+        self.assertEqual(self.run_script([first, first, ambiguous, ambiguous, None]), [])
 
     def test_single_read_is_not_accepted(self):
         after = resolve(START, Move(0, 3), Move(2, 4))

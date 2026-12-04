@@ -57,7 +57,7 @@ class MatchRecorder:
             pass  # recording must never stop play
 
     def round(self, match_id: str, mode: str, before: State, after: State, spent,
-              final: bool = False) -> dict | None:
+              final: bool = False, filled: bool = False) -> dict | None:
         """Record the round that turned `before` into `after` (one card each).
 
         final: the match's last round, reconstructed by the engine (no board
@@ -82,6 +82,9 @@ class MatchRecorder:
         }
         if final:
             entry["final"] = True
+        if filled:
+            # One of two rounds rebuilt across a missed board (unique engine fit).
+            entry["filled"] = True
         self._write(entry)
         return entry
 

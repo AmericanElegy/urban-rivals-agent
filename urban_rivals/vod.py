@@ -635,6 +635,13 @@ def frame_hud_boxes(frame, bar=False):
         hearts = _icons(red, top, bottom, .007 * H, .035 * H, .55)
         if not hearts:
             hearts = _icons(green, top, bottom, .007 * H, .035 * H, .55)
+        if len(hearts) > 1 and not bar:
+            # A poisoned player also gets a green "POISON" badge: the heart
+            # is the icon with the pill icon beside it on the same line.
+            pills = _icons(purple, top, bottom, .005 * H, .035 * H, .3)
+            hearts = [h for h in hearts if any(
+                abs(h[1] + h[3] / 2 - q[1] - q[3] / 2) <= .015 * H and abs(q[0] - h[0]) <= 12 * h[2]
+                for q in pills)]
         if bar:
             # Card art can add red or purple specks: keep the one heart and
             # pill icon that share the HUD's line.
@@ -966,6 +973,7 @@ class VodScanner:
     debug_dir: Path | None = None
     redetect_after: int = 40          # unreadable frames before looking for the panel again
     min_gap: float = .45              # seconds between the two matching reads
+    keep_candidate: float = 4.0       # a failed read in between does not drop a reading this young
     layout: object = None             # WorldLayout (default) or ModernLayout
     panel: object = None              # geometry from detect_client, if known
 
@@ -1045,6 +1053,81 @@ class VodScanner:
         if self.recorder.round(self.match_id, self.mode, state, after, bids, final=True) is not None:
             self.rounds += 1
 
+    def _last_candidate(self) -> None:
+        """The match ended: a next-round board read twice but too quickly to
+        be accepted (the last round is often played within a second) still
+        counts, since no later frame can contradict it."""
+        c, self.candidate = self.candidate, None
+        if c is None or c[2] < 2:
+            return
+        state, _, spent = c[0]
+        if state.round != self.state.round + 1:
+            return
+        entry = self.recorder.round(self.match_id, self.mode, self.state, state, spent)
+        if entry is not None:
+            self.rounds += 1
+        self.post_bid = self._hud_seen = None
+        self.state = state
+
+    def _fill_gap(self, board) -> None:
+        """One board was missed: rebuild the two rounds between the last
+        accepted board and this one. Each side used two cards; the played-card
+        overlays give each card's bid. Every order of those cards and every
+        Fury choice is run through the engine, and the rounds are written
+        only if exactly one reproduces this board's life, pillz and winners."""
+        from itertools import permutations
+        from .engine import Move, resolve
+        before, after, spent = self.state, board.state, board.spent
+        new = [sorted(set(after.players[i].used) - set(before.players[i].used)) for i in range(2)]
+        if any(len(n) != 2 for n in new):
+            return
+        totals = [before.players[i].pillz - after.players[i].pillz for i in range(2)]
+
+        def moves(side, order):
+            # Bids as shown; one unreadable bid follows from the pillz spent.
+            bids = [spent[side][c] for c in order]
+            if bids.count(None) == 2:
+                return []
+            out = []
+            for fury in ((False, False), (True, False), (False, True), (True, True)):
+                b = list(bids)
+                if None in b:
+                    known = b[1 - b.index(None)] + 3 * fury[1 - b.index(None)]
+                    rest = totals[side] - known - 3 * fury[b.index(None)]
+                    if rest < 0:
+                        continue
+                    b[b.index(None)] = rest
+                if any(f and v < 0 for f, v in zip(fury, b)):
+                    continue
+                out.append(tuple(Move(c, v, f) for c, v, f in zip(order, b, fury)))
+            return out
+
+        fits = []
+        for ours_order in permutations(new[0]):
+            for theirs_order in permutations(new[1]):
+                for ours in moves(0, ours_order):
+                    for theirs in moves(1, theirs_order):
+                        try:
+                            mid = resolve(before, ours[0], theirs[0])
+                            if mid.terminal:
+                                continue
+                            end = resolve(mid, ours[1], theirs[1])
+                        except ValueError:
+                            continue
+                        if all(end.players[i].life == after.players[i].life
+                               and end.players[i].pillz == after.players[i].pillz
+                               for i in range(2)):
+                            fits.append((ours, theirs, mid, end))
+        if len({(o, th) for o, th, _, _ in fits}) != 1:
+            return
+        # A board read across a gap carries no winner; the engine's does.
+        ours, theirs, mid, end = fits[0]
+        for a, b, o, th in ((before, mid, ours[0], theirs[0]), (mid, end, ours[1], theirs[1])):
+            bids = [[None] * len(a.players[i].hand) for i in range(2)]
+            bids[0][o.card], bids[1][th.card] = o.pillz, th.pillz
+            if self.recorder.round(self.match_id, self.mode, a, b, bids, filled=True) is not None:
+                self.rounds += 1
+
     def _want_dense(self, image) -> bool:
         """Sample faster while a round board is up but not yet accepted: the
         streamer often opens the bet panel within a second."""
@@ -1085,7 +1168,11 @@ class VodScanner:
         except RecognitionError:
             board = None
         if board is None:
-            self.candidate = None
+            # One glitched frame (a moving overlay, a half-drawn digit) should
+            # not throw away a good reading: the streamer may play within a
+            # second, leaving no time for two fresh reads.
+            if self.candidate is not None and t - self.candidate[1] > self.keep_candidate:
+                self.candidate = None
             self.misses += 1
             self.dense = self._want_dense(image)
             if self.state is not None and not self.finished and not self.reader.banner(image):
@@ -1098,6 +1185,7 @@ class VodScanner:
                 if result is not None:
                     self.misses = 0
                     if self.state is not None and not self.finished:
+                        self._last_candidate()
                         self._final_round(result)
                         self.recorder.finish(self.match_id, self.mode, result)
                         self.finished = True
@@ -1119,13 +1207,18 @@ class VodScanner:
             return
         fingerprint = (board.state, board.observed_card, board.spent)
         if self.candidate is None or fingerprint != self.candidate[0]:
-            self.candidate = (fingerprint, t)
+            self.candidate = (fingerprint, t, 1)
             self.dense = True
             return
-        if t - self.candidate[1] < self.min_gap:
-            # Frames this close can share one animation glitch.
+        count = self.candidate[2] + 1
+        if t - self.candidate[1] < self.min_gap and count < 3:
+            # Frames this close can share one animation glitch; three
+            # identical reads are enough on their own.
+            self.candidate = (fingerprint, self.candidate[1], count)
             return
         self.candidate = None
+        if self.state is not None and board.state.round == self.state.round + 2:
+            self._fill_gap(board)
         if self.state is not None and board.state.round == self.state.round + 1:
             entry = self.recorder.round(self.match_id, self.mode, self.state, board.state, board.spent)
             if entry is not None:
