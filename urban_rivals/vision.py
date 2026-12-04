@@ -13,6 +13,18 @@ from .star_catalog import StarCatalog
 from .mode_policy import recommend_move, VALID_MODES
 
 
+_FRENCH = ((r"tour\s*de\s*l\W?\s*adversaire", "OPPONENT'S TURN"), (r"ton\s*tour", "YOUR TURN"),
+           (r"(?<![a-z])tour(?=\s*\d\s*/)", "ROUND"), (r"victoire", "VICTORY"), (r"d[eé]faite", "DEFEAT"))
+
+
+def english(text):
+    """The French client's banner and result words in English, so one set of
+    rules reads both ("TOUR 1 / 4 · TON TOUR" -> "ROUND 1 / 4 · YOUR TURN")."""
+    for pattern, word in _FRENCH:
+        text = re.sub(pattern, word, text, flags=re.I)
+    return text
+
+
 def normalize(text):
     text=unicodedata.normalize("NFKD",text.casefold())
     return re.sub(r"[^a-z0-9]", "", text)
@@ -108,7 +120,10 @@ class LocalOCR:
                 detector.limit_side_len=736
             else:
                 detector.limit_side_len=192
-            return self.model(pixels)
+            result=self.model(pixels)
+            if result and result[0]:
+                result=([(points,english(text),score) for points,text,score in result[0]],)+tuple(result[1:])
+            return result
         finally:
             detector.limit_side_len=previous
             if prev_type is not None:

@@ -10,7 +10,9 @@ modern_victory.jpg are frames from part 60. world_full_screen_r1.jpg is a
 full-screen World frame from part 32. modern_bar_hud_r2.jpg is from part 55
 (banner at the top, life/pillz bars). modern_poisoned_hud.jpg is a part 60
 frame whose opponent heart is green (poisoned), middle blacked out;
-modern_poison_badge_hud.jpg adds the green POISON badge (top right). Not video files.
+modern_poison_badge_hud.jpg adds the green POISON badge (top right).
+french_hud.jpg is a 1920x1080 frame of the French client (thegrindguyyy), middle
+blacked out. Not video files.
 """
 import json
 import tempfile
@@ -170,6 +172,10 @@ class ModernFrameTests(unittest.TestCase):
         reader.frame = load("modern_poison_badge_hud.jpg")
         self.assertEqual(reader.read_resources(None),
                          {"opponent_life": 11, "opponent_pillz": 9, "our_life": 12, "our_pillz": 10})
+        # The French window puts the pill icon nearer the heart.
+        reader.frame = load("french_hud.jpg")
+        self.assertEqual(reader.read_resources(None),
+                         {"opponent_life": 14, "opponent_pillz": 12, "our_life": 14, "our_pillz": 12})
         # The ability "Defeat: +2 Life" is not the match result; the title is.
         reader.frame = load("modern_card_defeat_text.jpg")
         self.assertIsNone(reader.result(None))
@@ -325,6 +331,16 @@ class FakeReader:
 
     def result(self, image):
         return self.current if isinstance(self.current, str) else None
+
+
+class FrenchTests(unittest.TestCase):
+    def test_french_banner_and_result_words_read_as_english(self):
+        from urban_rivals.vision import english
+        self.assertEqual(english("TOUR1/4·TONTOUR"), "ROUND1/4·YOUR TURN")
+        self.assertEqual(english("TOUR 3/4 · TOUR DE L'ADVERSAIRE · 01:28"), "ROUND 3/4 · OPPONENT'S TURN · 01:28")
+        self.assertEqual(english("TOUR3/4.TOURDELADVERSAIRE"), "ROUND3/4.OPPONENT'S TURN")
+        self.assertEqual((english("VICTOIRE"), english("DÉFAITE")), ("VICTORY", "DEFEAT"))
+        self.assertEqual(english("Detour 3/4"), "Detour 3/4")
 
 
 class ScannerTests(unittest.TestCase):

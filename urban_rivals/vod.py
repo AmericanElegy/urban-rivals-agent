@@ -422,7 +422,8 @@ def _full_ocr(ocr, frame, side=1344):
         detector.limit_side_len = previous[0]
         if previous[1] is not None:
             detector.limit_type = previous[1]
-    return result or []
+    from .vision import english
+    return [(points, english(text), score) for points, text, score in result or []]
 
 
 def banner_geometry(found):
@@ -438,10 +439,13 @@ def banner_geometry(found):
         if "yourturn" in normalize(text):
             turns.append(box)
         if re.match(r"ROUND\s*[1-4]", text.strip(), re.I):
-            rounds.append(box)
+            # The French client's banner often comes back as one token
+            # ("TOUR1/4·TONTOUR"): its box is taller, and its width differs
+            # from the English text, so the card names correct the scale.
+            rounds.append(box + ("yourturn" in normalize(text),))
         elif re.fullmatch(r"\d\d:\d\d", text.strip()):
             clocks.append(box)
-    for x1, y1, x2, y2 in rounds:
+    for x1, y1, x2, y2, merged in rounds:
         cy, height = (y1 + y2) / 2, y2 - y1
         # Only the "YOUR TURN" banner has the measured ends; "OPPONENT'S
         # TURN" is longer and moves both.
@@ -453,7 +457,7 @@ def banner_geometry(found):
             scale = (cx2 - x1) / (BANNER_TIMER_RIGHT - BANNER_ROUND_LEFT)
             # The clock that belongs to the banner sits at a fixed distance:
             # the text height must agree with the scale it implies.
-            if not .65 <= height / (BANNER_HEIGHT * scale) <= 1.4:
+            if not .65 <= height / (BANNER_HEIGHT * scale) <= (1.7 if merged else 1.4):
                 continue
             return (x1 - BANNER_ROUND_LEFT * scale, cy - BANNER_CY * scale, scale)
     return None
@@ -670,10 +674,20 @@ def frame_hud_boxes(frame, bar=False):
             # The bar's yellow may enter on the right; the digit reader drops
             # shapes touching the box edge.
             pillz = ((px + 2.3 * pw) / W, (pcy - 2.6 * ph) / H, (px + 9 * pw) / W, (pcy + 2.6 * ph) / H)
-        elif row == "top":
-            pillz = ((x + 7.4 * w) / W, y1, (x + 10.6 * w) / W, y2)
         else:
-            pillz = ((x - 5.75 * w) / W, y1, (x - 2.3 * w) / W, y2)
+            # The digits follow the pill icon; its distance from the heart
+            # differs between windows (6.4 heart widths in parts 57-71, 5.4
+            # in the French stream), so place the box from the icon.
+            icons = [q for q in _icons(purple, top, bottom, .005 * H, .035 * H, .3)
+                     if abs(q[1] + q[3] / 2 - cy) <= .015 * H and 2 * w <= abs(q[0] - x) <= 12 * w
+                     and (q[0] > x if row == "top" else q[0] < x)]
+            if len(icons) == 1:
+                end = icons[0][0] + icons[0][2]
+                pillz = ((end + .3 * w) / W, y1, min(end + 3.8 * w, x - .3 * w if row != "top" else 1e9) / W, y2)
+            elif row == "top":
+                pillz = ((x + 7.4 * w) / W, y1, (x + 10.6 * w) / W, y2)
+            else:
+                pillz = ((x - 5.75 * w) / W, y1, (x - 2.3 * w) / W, y2)
         who = "opponent" if row == "top" else "our"
         boxes[f"{who}_life"], boxes[f"{who}_pillz"] = life, pillz
     return boxes
