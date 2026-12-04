@@ -63,6 +63,18 @@ class HumanPolicyTests(unittest.TestCase):
             self.assertIn(move.card, (1, 2, 3))
             self.assertLessEqual(move.pillz + 3 * move.fury, 7)
 
+    def test_bids_only_model_keeps_default_card_choice(self):
+        model = human_policy.bids_only(human_policy.fit(habitual_matches(10)))
+        self.assertEqual(human_policy.card_probs(model, None, [1, 2, 3], 3), [1 / 3] * 3)
+        rows = habitual_matches(10)
+        ll, base = human_policy.log_likelihood(rows, model), human_policy.log_likelihood(rows)
+        self.assertAlmostEqual(ll["card"], base["card"])
+        self.assertGreater(ll["bid"], base["bid"])
+        cards = tuple(Card(c["name"], c["power"], c["damage"], c["stars"], c["clan"]) for c in HAND)
+        state = State((Player(cards, 12, 7, used=(0,)), Player(cards, 12, 7, used=(0,))), leader=1, round=2, day=True)
+        rng = random.Random(2)
+        self.assertEqual({human_policy.sample(model, rng, state, 1).card for _ in range(200)}, {1, 2, 3})
+
     def test_planner_uses_it_only_when_enabled(self):
         planner._HUMAN_POLICY.clear()
         with mock.patch.dict(os.environ, {"UR_AGENT_ROLLOUT": ""}):

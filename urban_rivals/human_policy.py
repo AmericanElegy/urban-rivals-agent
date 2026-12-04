@@ -124,8 +124,17 @@ def load(path=DEFAULT_PATH) -> dict | None:
         return None
 
 
+def bids_only(model: dict) -> dict:
+    """The model with its card table dropped: cards are then chosen as
+    rollout_move does (uniformly), for when only the bids beat the default."""
+    return dict(model, ranks=None)
+
+
 def card_probs(model, hand, cards, rounds_left) -> list[float]:
-    """Probability of each available card under the rank table."""
+    """Probability of each available card under the rank table (uniform
+    when the model has none)."""
+    if model.get("ranks") is None:
+        return [1 / len(cards)] * len(cards)
     table = model["ranks"].get(str(rounds_left)) or [.25] * 4
     ranks = power_ranks(hand, cards)
     weights = []

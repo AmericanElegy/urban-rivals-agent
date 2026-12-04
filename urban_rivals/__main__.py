@@ -51,14 +51,18 @@ def main():
                   f"{human['moves']} moves ({human['card_moves']} with known card choice)")
             print(f"  mean log-likelihood  card: human {human['card']:.3f}  rollouts {base['card']:.3f}")
             print(f"                       bid:  human {human['bid']:.3f}  rollouts {base['bid']:.3f}")
-            better=human["card"]>base["card"] and human["bid"]>base["bid"]
-            if better:
+            if human["bid"]>base["bid"]:
                 model=human_policy.fit(rows)
+                part="cards and bids"
+                if not human["card"]>base["card"]:
+                    # Keep what wins: fitted bids, default (uniform) card choice.
+                    model=human_policy.bids_only(model)
+                    part="bids only; cards as the default rollouts"
                 human_policy.save(model)
-                print(f"saved {human_policy.DEFAULT_PATH} (fitted on {model['rows']} moves); "
+                print(f"saved {human_policy.DEFAULT_PATH} ({part}, fitted on {model['rows']} moves); "
                       "set UR_AGENT_ROLLOUT=human to use it")
             else:
-                print("not saved: it does not predict real moves better than the default rollouts")
+                print("not saved: it does not predict real bids better than the default rollouts")
             return
         if args.command=="vod-stats":
             # python -m urban_rivals vod-stats [rows.jsonl]: how real players bid.
