@@ -319,6 +319,26 @@ class WorldClashTests(unittest.TestCase):
             self.assertEqual(reader.attacks(), (80, 70))
 
 
+class ClockIconTests(unittest.TestCase):
+    """The game clock top right: yellow sun = day, blue moon = night."""
+    class OCR:
+        def __init__(self, text): self.text = text
+        def tokens(self, image, box, minimum=.5): return [(self.text, .6467, .97)]
+
+    def frame(self, bgr):
+        import cv2
+        f = np.zeros((720, 1036, 3), np.uint8)
+        cv2.circle(f, (650, 37), 8, bgr, -1)     # the icon, left of the digits
+        return f
+
+    def test_sun_moon_and_no_clock(self):
+        from urban_rivals.vod import clock_icon
+        self.assertIs(clock_icon(self.frame((40, 200, 250)), self.OCR("14:10")), True)
+        self.assertIs(clock_icon(self.frame((250, 160, 60)), self.OCR("容04:12")), False)
+        self.assertIsNone(clock_icon(self.frame((40, 200, 250)), self.OCR("Round 3/4 · 01:30")))
+        self.assertIsNone(clock_icon(np.zeros((720, 1036, 3), np.uint8), self.OCR("14:10")))
+
+
 class FakeReader:
     """Stands in for WorldReader: one scripted reading per frame."""
     initial_hand = None

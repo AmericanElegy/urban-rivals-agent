@@ -114,6 +114,35 @@ def _panel_box(x1, y1, x2, y2):
     return (x1, float(np.interp(y1, src, ref)), x2, float(np.interp(y2, src, ref)))
 
 
+def clock_icon(frame, ocr):
+    """True for the sun, False for the moon beside the "hh:mm" game clock at
+    the top right of the frame, else None."""
+    import numpy as np
+    from PIL import Image
+    import cv2
+    H, W = frame.shape[:2]
+    box = (.5, 0, 1, .1)
+    image = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+    # The icon is sometimes read as part of the token ("α 11:09").
+    clocks = [left for text, left, _ in ocr.tokens(image, box, .7)
+              if re.fullmatch(r"\D{0,2}\s*\d{1,2}[:.]\d{2}", text.strip())]
+    if len(clocks) != 1:
+        return None
+    # The token's box starts a little left of the digits: the icon is around
+    # that edge, the white digits to its right count as neither colour.
+    x1, x2 = max(0, int((clocks[0] - .035) * W)), int((clocks[0] + .035) * W)
+    p = frame[0:int(.1 * H), x1:x2].astype("int16")
+    b, g, r = p[:, :, 0], p[:, :, 1], p[:, :, 2]
+    unit = (H / 720) ** 2
+    yellow = int(((r > 180) & (g > 140) & (b < 90)).sum())
+    blue = int(((b > 170) & (b - r > 60)).sum())
+    if yellow >= 20 * unit and blue < yellow / 4:
+        return True
+    if blue >= 20 * unit and yellow < blue / 4:
+        return False
+    return None
+
+
 class ClashTotals:
     """Attack totals on the clash screen, read from the whole video frame
     (self.frame, set by VodScanner) with self.ocr."""
@@ -762,6 +791,20 @@ class ModernReader(ClashTotals, CanvasReader):
         self.frame = None          # the whole video frame (BGR), set by VodScanner
         self.frame_hud = False     # life/pillz read from the frame, not the canvas
         self.top_banner = None     # banner at the top of the frame (parts 53-56); None: not known yet
+
+    def day(self, image):
+        """The newer client shows the game clock top right with a yellow sun
+        (day) or a blue moon (night) just left of it. Read from the whole
+        frame; None when there is no clock with an icon (e.g. windows that
+        show "Round n/4 · mm:ss" instead)."""
+        if self.frame is None:
+            return super().day(image)
+        cached = getattr(self, "_day_cache", None)
+        if cached is not None and cached[0] is self.frame:
+            return cached[1]
+        value = clock_icon(self.frame, self.ocr)
+        self._day_cache = (self.frame, value)
+        return value
 
     def _top(self):
         """(banner text, seconds) for windows that show "Round n/4 · mm:ss"
