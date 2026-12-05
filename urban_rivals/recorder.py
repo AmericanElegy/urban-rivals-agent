@@ -161,14 +161,17 @@ class MatchRecorder:
             pass  # recording must never stop play
 
     def round(self, match_id: str, mode: str, before: State, after: State, spent,
-              final: bool = False, filled: bool = False, fury_known=None) -> dict | None:
+              final: bool = False, filled: bool = False, fury_known=None,
+              single_read: bool = False) -> dict | None:
         """Record the round that turned `before` into `after` (one card each).
 
         final: the match's last round, reconstructed by the engine (no board
         follows it); marked so it can be told apart.
         fury_known: for a rebuilt final round, (ours, theirs) Fury where every
         fit agrees, None where they don't; that side's Fury and after-pillz
-        are then stored as unknown."""
+        are then stored as unknown.
+        single_read: `after` was read only once; written only if the engine
+        reproduces it, and marked."""
         new = [set(after.players[i].used) - set(before.players[i].used) for i in range(2)]
         if any(len(s) != 1 for s in new):
             return None
@@ -200,6 +203,8 @@ class MatchRecorder:
                 fury = tuple(fury_known)
         else:
             replays = None
+        if single_read and (replays is not True or corrected is not None):
+            return None
         won = after.players[0].last_won
         entry = {
             "type": "round", "time": time.time(), "match": match_id, "mode": mode,
@@ -224,6 +229,8 @@ class MatchRecorder:
             entry["day_inferred"] = True
         if final:
             entry["final"] = True
+        if single_read:
+            entry["single_read"] = True
         if filled:
             # One of two rounds rebuilt across a missed board (unique engine fit).
             entry["filled"] = True

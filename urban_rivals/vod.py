@@ -1124,6 +1124,7 @@ class VodScanner:
     def _round_reads(self) -> None:
         """Forget what was read between the boards of the previous round."""
         self.post_bid = self._hud_seen = None
+        self.seen_once = None              # see _keep_next
         self.lives = set()                 # life pairs read twice in a row on the HUD
         self.attack = [None, None]         # clash-screen totals read twice in a row
         self._attack_seen = (None, None)
@@ -1231,17 +1232,44 @@ class VodScanner:
         """The match ended: a next-round board read twice but too quickly to
         be accepted (the last round is often played within a second) still
         counts, since no later frame can contradict it."""
-        c, self.candidate = self.candidate, None
-        if c is None or c[2] < 2:
+        c = self.candidate
+        if c is None or c[0][0].round != self.state.round + 1:
+            c = self.seen_once
+        self.candidate = self.seen_once = None
+        if c is None:
             return
+        # Read only once (the last board is up for a few seconds with a
+        # half-drawn or covered banner): kept only if the engine reproduces
+        # every life and pillz on it, and marked.
+        single = c[2] < 2
         state, _, spent = c[0]
         if state.round != self.state.round + 1:
             return
-        entry = self.recorder.round(self.match_id, self.mode, self.state, state, spent)
+        entry = self.recorder.round(self.match_id, self.mode, self.state, state, spent,
+                                    single_read=single)
         if entry is not None:
             self.rounds += 1
+        elif single:
+            return              # unconfirmed: the last round is not rebuilt from it
         self._round_reads()
         self.state = state
+
+    def _skipped_once(self, board) -> bool:
+        """The board two rounds on is accepted, and the one between was read
+        once: record that round from the single read if the engine reproduces
+        it (marked single_read), then go on from it."""
+        once = self.seen_once
+        if once is None or once[0][0].round != self.state.round + 1:
+            return False
+        state, _, spent = once[0]
+        entry = self.recorder.round(self.match_id, self.mode, self.state, state, spent,
+                                    single_read=once[2] < 2)
+        if entry is None:
+            return False
+        self.rounds += 1
+        self._round_reads()
+        self.state = state
+        return True
 
     def _fill_gap(self, board) -> None:
         """One board was missed: rebuild the two rounds between the last
@@ -1308,10 +1336,16 @@ class VodScanner:
         match = re.search(r"ROUND\s*(\d)", self.reader.banner(image), re.I)
         return bool(match) and (self.state is None or int(match[1]) != self.state.round)
 
+    def _keep_next(self, board) -> None:
+        """Keep the latest reading of the next round's board until the match
+        ends: a reading too young to accept expires after keep_candidate."""
+        if self.state is not None and board.state.round == self.state.round + 1:
+            self.seen_once = self.candidate
+
     def _new_match(self):
         self._round_reads()
         self.state = None
-        self.candidate = None
+        self.candidate = self.seen_once = None
         self.reader.initial_hand = None
         self.match_id = uuid.uuid4().hex
         self.finished = False
@@ -1392,6 +1426,7 @@ class VodScanner:
                 board = _Accepted(state, observed, spent)
             else:
                 self.candidate = (fingerprint, t, 1)
+                self._keep_next(board)
                 self.dense = True
                 return
         else:
@@ -1400,10 +1435,12 @@ class VodScanner:
                 # Frames this close can share one animation glitch; three
                 # identical reads are enough on their own.
                 self.candidate = (fingerprint, self.candidate[1], count)
+                self._keep_next(board)
                 return
         self.candidate = None
         if self.state is not None and board.state.round == self.state.round + 2:
-            self._fill_gap(board)
+            if not self._skipped_once(board):
+                self._fill_gap(board)
         if self.state is not None and board.state.round == self.state.round + 1:
             entry = self.recorder.round(self.match_id, self.mode, self.state, board.state, board.spent)
             if entry is not None:

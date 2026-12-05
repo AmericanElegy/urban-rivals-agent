@@ -15,6 +15,7 @@ french_hud.jpg is a 1920x1080 frame of the French client (thegrindguyyy), middle
 blacked out. Not video files.
 """
 import json
+from dataclasses import replace
 import tempfile
 import unittest
 from pathlib import Path
@@ -435,6 +436,38 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(self.run_script([first] * 3 + [second] * 2 + [None] * 4, step=.2), [])
         rows = self.run_script([first] * 3 + [second] * 3 + [None] * 4, step=.2)
         self.assertEqual([r["round"] for r in rows], [1])
+
+    def test_board_read_once_before_the_result_counts_only_if_it_replays(self):
+        # Part 68: the round-4 board is up for seconds, but a covered or
+        # half-drawn banner leaves one good read; the result comes later.
+        after = resolve(START, Move(0, 3), Move(2, 4))
+        first = Board(START, None, 60, ((None,) * 4, (None,) * 4))
+        spent = ((3, None, None, None), (None, None, 4, None))
+        tail = [None] * 20 + ["victory"] * 6
+        rows = self.run_script([first] * 2 + [Board(after, 0, 60, spent)] + tail)
+        self.assertEqual([(r["type"], r.get("single_read")) for r in rows], [("round", True), ("result", None)])
+        # Misread life: the engine doesn't reproduce it, so nothing is kept.
+        bad = replace(after, players=(replace(after.players[0], life=after.players[0].life - 1), after.players[1]))
+        rows = self.run_script([first] * 2 + [Board(bad, 0, 60, spent)] + tail)
+        self.assertEqual([r["type"] for r in rows], ["result"])
+        # Read twice, then expired before the result: kept, not marked.
+        rows = self.run_script([first] * 3 + [Board(after, 0, 60, spent)] * 2 + [None] * 30 + ["victory"] * 12,
+                               step=.2)
+        self.assertEqual([(r["type"], r.get("single_read")) for r in rows], [("round", None), ("result", None)])
+
+    def test_board_read_once_between_two_accepted_boards_counts_if_it_replays(self):
+        mid = resolve(START, Move(0, 3), Move(2, 4))
+        end = resolve(mid, Move(1, 2), Move(0, 1))
+        first = Board(START, None, 60, ((None,) * 4, (None,) * 4))
+        spent = ((3, None, None, None), (None, None, 4, None))
+        last = Board(end, 0, 60, ((3, 2, None, None), (1, None, 4, None)))
+        rows = self.run_script([first] * 2 + [Board(mid, 0, 60, spent)] + [None] * 12 + [last] * 2)
+        self.assertEqual([(r["round"], r["pillz"], r.get("single_read")) for r in rows],
+                         [(1, [3, 4], True), (2, [2, 1], None)])
+        # A misread single board is not used.
+        bad = replace(mid, players=(mid.players[0], replace(mid.players[1], life=mid.players[1].life - 1)))
+        rows = self.run_script([first] * 2 + [Board(bad, 0, 60, spent)] + [None] * 12 + [last] * 2)
+        self.assertNotIn(True, [r.get("single_read") for r in rows])
 
     def test_board_read_twice_just_before_the_result_counts(self):
         after = resolve(START, Move(0, 3), Move(2, 4))
