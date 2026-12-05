@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .vision import CanvasReader, RecognitionError, normalize, parse_timer
@@ -1233,15 +1233,25 @@ class VodScanner:
             return
         fingerprint = (board.state, board.observed_card, board.spent)
         if self.candidate is None or fingerprint != self.candidate[0]:
-            self.candidate = (fingerprint, t, 1)
-            self.dense = True
-            return
-        count = self.candidate[2] + 1
-        if t - self.candidate[1] < self.min_gap and count < 3:
-            # Frames this close can share one animation glitch; three
-            # identical reads are enough on their own.
-            self.candidate = (fingerprint, self.candidate[1], count)
-            return
+            previous = self.candidate
+            if previous is not None and previous[2] >= 2 and _bid_moved(previous[0][0], board.state):
+                # Read twice, then the same board with pillz already moved
+                # into the bet (the last round is often bid at once): the
+                # later read confirms everything else, so the first reading
+                # stands.
+                state, observed, spent = previous[0]
+                board = _Accepted(state, observed, spent)
+            else:
+                self.candidate = (fingerprint, t, 1)
+                self.dense = True
+                return
+        else:
+            count = self.candidate[2] + 1
+            if t - self.candidate[1] < self.min_gap and count < 3:
+                # Frames this close can share one animation glitch; three
+                # identical reads are enough on their own.
+                self.candidate = (fingerprint, self.candidate[1], count)
+                return
         self.candidate = None
         if self.state is not None and board.state.round == self.state.round + 2:
             self._fill_gap(board)
@@ -1261,6 +1271,26 @@ class VodScanner:
                 self.post_bid = self._hud_seen = None
             self.state = board.state
         self.dense = False
+
+
+@dataclass(frozen=True)
+class _Accepted:
+    """An earlier reading accepted in place of the current frame's board."""
+    state: object
+    observed_card: object
+    spent: object
+
+
+def _bid_moved(old, new) -> bool:
+    """`new` is `old` with some pillz moved into the bet and nothing else changed."""
+    if old.round != new.round or old.leader != new.leader:
+        return False
+    lower = False
+    for a, b in zip(old.players, new.players):
+        if b.pillz > a.pillz or replace(b, pillz=a.pillz) != a:
+            return False
+        lower |= b.pillz < a.pillz
+    return lower
 
 
 def frames(path, fps: float = 2.0, start: float = 0.0, end: float | None = None,

@@ -389,6 +389,22 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual([r["type"] for r in rows], ["round", "result"])
         self.assertEqual(rows[0]["played"], [0, 2])
 
+    def test_board_read_twice_then_bid_moved_counts(self):
+        from dataclasses import replace
+        after = resolve(START, Move(0, 3), Move(2, 4))
+        first = Board(START, None, 60, ((None,) * 4, (None,) * 4))
+        second = Board(after, 0, 60, ((3, None, None, None), (None, None, 4, None)))
+        # The streamer moves pillz into the bet before a third read.
+        betting = replace(second, state=replace(after, players=(
+            replace(after.players[0], pillz=0), after.players[1])))
+        rows = self.run_script([first] * 3 + [second] * 2 + [betting] * 3, step=.2)
+        self.assertEqual([(r["round"], r["after"][0]["pillz"]) for r in rows],
+                         [(1, after.players[0].pillz)])
+        # Anything else changed (here life): no read is confirmed.
+        other = replace(second, state=replace(after, players=(
+            replace(after.players[0], pillz=0, life=after.players[0].life - 1), after.players[1])))
+        self.assertEqual(self.run_script([first] * 3 + [second] * 2 + [other, None], step=.2), [])
+
     def test_missed_board_is_filled_only_when_one_order_fits(self):
         from dataclasses import replace
         first = Board(START, None, 60, ((None,) * 4, (None,) * 4))
