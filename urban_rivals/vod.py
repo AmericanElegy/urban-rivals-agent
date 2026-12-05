@@ -146,7 +146,8 @@ def clock_icon(frame, ocr):
 class ClashTotals:
     """Attack totals on the clash screen, read from the whole video frame
     (self.frame, set by VodScanner) with self.ocr."""
-    ATTACK_LABELS = {"yourattack": 0, "opponentattack": 1}
+    # English and French ("TON ATTAQUE" / "ATTAQUE ADVERSAIRE") clients.
+    ATTACK_LABELS = {"yourattack": 0, "opponentattack": 1, "tonattaque": 0, "attaqueadversaire": 1}
 
     def attacks(self):
         """(ours, theirs) attack on the clash screen, None where unread.
@@ -240,6 +241,12 @@ class ClashTotals:
         for x, y, w, h in hearts:
             box = ((x - 3.2 * h) / W, (y - .6 * h) / H, (x - .2 * h) / W, (y + 1.6 * h) / H)
             tokens = [t.strip().upper() for t, _, _ in self.ocr.tokens(image, box, .5)]
+            if not tokens:
+                # A lone digit on the 1080p French stream is too small for
+                # the detector; read it again four times larger.
+                crop = image.crop((int(box[0] * W), int(box[1] * H), int(box[2] * W), int(box[3] * H)))
+                crop = crop.resize((crop.width * 4, crop.height * 4), Image.LANCZOS)
+                tokens = [t.strip().upper() for t, _, _ in self.ocr.tokens(crop, (0, 0, 1, 1), .5)]
             if len(tokens) != 1:
                 continue      # a red avatar or icon, not a heart
             token = "0" if tokens[0] in ("D", "O") else tokens[0]

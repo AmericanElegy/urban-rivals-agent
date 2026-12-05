@@ -364,6 +364,20 @@ class WorldClashTests(unittest.TestCase):
         with mock.patch.object(vod, "_full_ocr", return_value=found + [box("25", 300, 380, 300, 360)]):
             self.assertEqual(reader.attacks(), (36, None))
 
+    def test_attack_totals_on_the_french_clash_screen(self):
+        # thegrindguyyy 1046 s: "TON ATTAQUE" under our 48, "ATTAQUE ADVERSAIRE" over theirs.
+        from unittest import mock
+        from urban_rivals import vod
+        def box(text, x0, x1, y0, y1):
+            return ([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], text, 1.0)
+        found = [box("48", 1350, 1450, 183, 250), box("TON ATTAQUE", 1352, 1457, 277, 295),
+                 box("ATTAQUE ADVERSAIRE", 426, 593, 783, 800), box("48", 458, 553, 806, 870),
+                 box("8", 350, 380, 553, 590)]
+        reader = vod.ModernReader.__new__(vod.ModernReader)
+        reader.frame, reader.ocr = np.zeros((1080, 1920, 3), np.uint8), None
+        with mock.patch.object(vod, "_full_ocr", return_value=found):
+            self.assertEqual(reader.attacks(), (48, 48))
+
 
 class ClockIconTests(unittest.TestCase):
     """The game clock top right: yellow sun = day, blue moon = night."""
@@ -670,8 +684,16 @@ class ScannerTests(unittest.TestCase):
         # A red avatar (part 55) has no number beside it and is ignored.
         frame[466:482, 106:124] = (0, 0, 220)
         OCR.tokens = lambda self, image, box, minimum: (
+            [] if box == (0, 0, 1, 1) else
             [("6", 0, .99)] if box[1] < .4 else [("D", 0, .9)] if box[0] > .5 else [])
         self.assertEqual(reader.result_lives(), (6, 0))
+        # A lone digit the detector misses (French stream, 1080p) is read
+        # again from a crop four times larger.
+        frame[466:482, 106:124] = 0
+        OCR.tokens = lambda self, image, box, minimum: (
+            [("9", 0, .99)] if box == (0, 0, 1, 1) and image.height > 100 else []
+            if box == (0, 0, 1, 1) or box[1] < .4 else [("D", 0, .9)] if box[0] > .5 else [])
+        self.assertEqual(reader.result_lives(), (9, 0))
         frame[388:400, 710:722] = 0                 # one heart: no reading
         self.assertIsNone(reader.result_lives())
 
