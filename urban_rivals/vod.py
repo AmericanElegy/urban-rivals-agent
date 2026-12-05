@@ -1156,11 +1156,12 @@ class VodScanner:
         return self.state is not None and all(len(p.hand) - len(p.used) == 1 for p in self.state.players)
 
     def _note_attack(self, t) -> None:
-        """The clash screen of the match's last round: keep each side's attack
-        total once it reads the same twice in a row (it counts up while the
-        modifiers apply, so a later steady value replaces an earlier one)."""
+        """The clash screen (any round: the match may end on a knock-out):
+        keep each side's attack total once it reads the same twice in a row
+        (it counts up while the modifiers apply, so a later steady value
+        replaces an earlier one)."""
         read = getattr(self.reader, "attacks", None)
-        if read is None or not self._last_round() or t - self._attack_checked < .4:
+        if read is None or self.state is None or t - self._attack_checked < .4:
             return
         self._attack_checked = t
         values = read() or (None, None)
@@ -1170,10 +1171,15 @@ class VodScanner:
         self._attack_seen = tuple(values)
 
     def _final_round(self, result: str) -> None:
-        """Record the match's last round from the board before it (one card
-        left each), the attack totals on its clash screen and the life the HUD
-        showed after it: only if exactly one choice of bids and Fury
-        reproduces all of them, and the result, in the engine.
+        """Record the match's last round from the board before it, the attack
+        totals on its clash screen and the life the HUD showed after it: only
+        if exactly one choice of cards and bids reproduces all of them, and
+        the result, in the engine.
+
+        Before round 4 the match can only have ended on a knock-out: every
+        unused card is tried, both totals must be read, and the HUD must have
+        shown the board's own lives during the round (a missed board would
+        leave a stale state, whose lives the HUD no longer shows).
 
         (An earlier version used the HUD pillz after the bids, which can be
         read before the bids are placed; the attack totals cannot.)"""
@@ -1181,14 +1187,16 @@ class VodScanner:
         state = self.state
         if not self.rebuild_final or state is None or result not in ("victory", "defeat"):
             return
-        if not self._last_round() or self.attack[0] is None or not self.lives:
-            # Before the last round a missed board looks like a knock-out.
+        last = self._last_round()
+        if self.attack[0] is None or not self.lives:
+            return
+        if not last and (self.attack[1] is None
+                         or tuple(p.life for p in state.players) not in self.lives):
             return
         options = []
         for p in state.players:
-            card = next(i for i in range(len(p.hand)) if i not in p.used)
-            options.append([Move(card, bid, fury) for fury in (False, True)
-                            for bid in range(p.pillz - 3 * fury + 1)])
+            options.append([Move(card, bid, fury) for card in range(len(p.hand)) if card not in p.used
+                            for fury in (False, True) for bid in range(p.pillz - 3 * fury + 1)])
         fits = []
         for ours in options[0]:
             for theirs in options[1]:
@@ -1212,9 +1220,9 @@ class VodScanner:
                 if (us, them) not in self.lives and not knocked_out:
                     continue
                 fits.append((ours, theirs, after))
-        # The bids must be unique; Fury may stay unknown on a side where it
-        # changes nothing that was read (the loser's, on a knock-out).
-        if len({(o.pillz, t.pillz) for o, t, _ in fits}) != 1:
+        # Cards and bids must be unique; Fury may stay unknown on a side where
+        # it changes nothing that was read (the loser's, on a knock-out).
+        if len({(o.card, o.pillz, t.card, t.pillz) for o, t, _ in fits}) != 1:
             return
         lives = {tuple(p.life for p in a.players) for _, _, a in fits}
         if len(lives) != 1:

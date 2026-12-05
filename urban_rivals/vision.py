@@ -951,17 +951,26 @@ class CanvasReader:
         if "yourturn" not in normalize(banner):
             return None
         match=re.search(r"ROUND\s*(\d)\s*[/|]\s*4",banner,re.I)
+        if not match and allow_mid_match:
+            # Recordings: a card edge clips the word ("RO4/4 YOURTURN 01:00").
+            match=re.search(r"\bR[A-Z]{0,4}\s*(\d)\s*[/|]\s*4",banner,re.I)
         seconds=self.turn_seconds(image)
         # The Advisor (mid-match reading) never clicks, so a short clock is no
         # reason to end its session.
         if seconds is not None and seconds<12 and not allow_mid_match:
             raise RecognitionError("Fewer than 12 seconds remain; stopping before a rushed input")
-        if not match or seconds is None:
+        # Reading a recording, a flipping card often hides "ROUND n/4" while
+        # "YOUR TURN" and the clock stay readable (the last board can show
+        # nothing else, part 68): the played-card overlays then give the
+        # round, which must be the one after the accepted board.
+        hidden_round=(not match and seconds is not None and allow_mid_match
+                      and previous is not None and previous.round<4)
+        if (not match and not hidden_round) or seconds is None:
             # A raised/flipping card can occlude the round banner. This frame
             # authorizes no action; wait for a complete board instead of ending
             # the session on a short animation. Known short clocks still stop.
             return None
-        round_no=int(match[1])
+        round_no=int(match[1]) if match else previous.round+1
         if previous is None and round_no!=1 and not allow_mid_match:
             raise RecognitionError("Start recognition at round 1 before any card is played")
         if allow_mid_match and previous is not None and round_no<previous.round:

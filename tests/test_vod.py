@@ -575,11 +575,19 @@ class ScannerTests(unittest.TestCase):
         self.assertIsNone(rows[0]["after"][0]["pillz"])
         self.assertEqual(rows[0]["after"][1]["pillz"], 0)
 
-    def test_last_round_is_not_rebuilt_before_round_four(self):
-        # A knock-out before round 4 looks the same as a missed board.
+    def test_knock_out_before_round_four_rebuilt_from_both_totals(self):
+        # Round 3, two cards left each. Our 10 is only D with 1 pill (C makes
+        # 8, 16...); their 8 is only H with none. D's 5 damage knocks out 2.
         state = State((Player(OURS, 14, 12, used=(0, 1)), Player(THEIRS, 2, 1, used=(0, 1))),
                       leader=0, round=3, day=True)
-        self.assertEqual(self.final_rows(state, (14, 10), {(14, 0)}, "victory"), [])
+        rows = self.final_rows(state, (10, 8), {(14, 2)}, "victory")
+        self.assertEqual((rows[0]["round"], rows[0]["played"], rows[0]["pillz"], rows[0]["fury"]),
+                         (3, [3, 3], [1, 0], [None, False]))
+        # A missed board looks like a knock-out: the HUD never showed this
+        # board's lives, so the state may be stale -> nothing.
+        self.assertEqual(self.final_rows(state, (10, 8), {(14, 0)}, "victory"), [])
+        # Both totals are needed to tell the cards apart.
+        self.assertEqual(self.final_rows(state, (10, None), {(14, 2)}, "victory"), [])
 
     def test_clash_attack_kept_once_read_twice(self):
         class Reader(FakeReader):

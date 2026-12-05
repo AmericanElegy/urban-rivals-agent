@@ -54,6 +54,33 @@ class ProtocolTests(unittest.TestCase):
         with self.assertRaisesRegex(RecognitionError,"Fewer than 12"):
             reader.board(None)
 
+    def test_hidden_round_on_a_recording_takes_the_next_round(self):
+        # Part 68: a flipping card hides "ROUND 4/4"; a recording read goes on
+        # (the played-card overlays must then show three cards each).
+        from urban_rivals.vision import CanvasReader
+        class Reached(Exception):
+            pass
+        reader=object.__new__(CanvasReader)
+        reader.text=lambda *args:"4 · YOUR TURN · 01:03"
+        reader.precise_text=lambda *args:"01:03"
+        def day(image):
+            raise Reached()
+        reader.day=day
+        card=Card("Test",7,4,3,"Test")
+        three=State((Player((card,)*4,used=(0,1)),Player((card,)*4,used=(0,1))),round=3)
+        with self.assertRaises(Reached):
+            reader.board(None,three,allow_mid_match=True)
+        # Live play never guesses, nor after the last round, nor with no board before.
+        self.assertIsNone(reader.board(None,three))
+        self.assertIsNone(reader.board(None,None,allow_mid_match=True))
+        four=State((Player((card,)*4,used=(0,1,2)),Player((card,)*4,used=(0,1,2))),round=4)
+        self.assertIsNone(reader.board(None,four,allow_mid_match=True))
+        # "ROUND" clipped by a card edge: the "4/4" still gives the round.
+        reader.text=lambda *args:"RO4/4 YOURTURN 01:00"
+        with self.assertRaises(Reached):
+            reader.board(None,three,allow_mid_match=True)
+        self.assertIsNone(reader.board(None,three))
+
     def frame(self):
         return dict(schema="urban-rivals/frame/v1",url="https://www.urban-rivals.com/game/play/webgl/",
                     captured_at=100,sequence=1,run_id="a"*32,mode="training",execute=False)
