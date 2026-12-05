@@ -114,7 +114,58 @@ def _panel_box(x1, y1, x2, y2):
     return (x1, float(np.interp(y1, src, ref)), x2, float(np.interp(y2, src, ref)))
 
 
-class WorldReader(CanvasReader):
+class ClashTotals:
+    """Attack totals on the clash screen, read from the whole video frame
+    (self.frame, set by VodScanner) with self.ocr."""
+    ATTACK_LABELS = {"yourattack": 0, "opponentattack": 1}
+
+    def attacks(self):
+        """(ours, theirs) attack on the clash screen, None where unread.
+
+        Each total sits right above or below its "YOUR ATTACK" / "OPPONENT
+        ATTACK" label and counts up while modifiers apply; the caller keeps
+        the last value read twice in a row."""
+        if self.frame is None:
+            return None
+        H, W = self.frame.shape[:2]
+        found = _full_ocr(self.ocr, self.frame)
+        boxes = []
+        for points, text, score in found:
+            xs, ys = [p[0] for p in points], [p[1] for p in points]
+            boxes.append((normalize(text), float(score), min(xs), max(xs), min(ys), max(ys)))
+        out = [None, None]
+        for key, score, x0, x1, y0, y1 in boxes:
+            side = self.ATTACK_LABELS.get(key)
+            lw, lh = x1 - x0, y1 - y0
+            plain = side is None and key == "attack" and score >= .9 and lh >= H / 20
+            if plain:
+                # World client: a big plain "ATTACK" with the total above it,
+                # ours over the card on the right, theirs on the left.
+                side = 0 if (x0 + x1) / 2 > W / 2 else 1
+            if side is None:
+                continue
+            near = [(min(abs(b[5] - y0), abs(b[4] - y1)), int(b[0])) for b in boxes
+                    if b[0].isdigit() and b[1] >= .8 and b[5] - b[4] >= (1.2 if plain else 1.5) * lh
+                    and x0 - .5 * lw <= (b[2] + b[3]) / 2 <= x1 + .5 * lw
+                    and (b[5] <= y0 + .3 * lh if plain else True)
+                    and min(abs(b[5] - y0), abs(b[4] - y1)) <= 2 * lh]
+            if not near:
+                # A lone digit is easily missed at full-frame scale: read the
+                # spaces above and below the label up close.
+                import cv2
+                from PIL import Image
+                image = Image.fromarray(cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB))
+                for top, bottom in ((y0 - (2.5 if plain else 4.5) * lh, y0),) + (() if plain else ((y1, y1 + 4.5 * lh),)):
+                    box = (max(0, x0 - .3 * lw) / W, max(0, top) / H, min(W, x1 + .3 * lw) / W, min(H, bottom) / H)
+                    digits = [t for t, _, _ in self.ocr.tokens(image, box, .8) if t.isdigit()]
+                    if len(digits) == 1:
+                        near.append((0, int(digits[0])))
+            if len({v for _, v in near}) == 1:
+                out[side] = near[0][1]
+        return tuple(out) if any(v is not None for v in out) else None
+
+
+class WorldReader(ClashTotals, CanvasReader):
     """CanvasReader for the older web client's HUD (boxes on the 1318x744 panel)."""
     # Measured as fractions of the unwarped panel, then mapped like the pixels.
     ROUND_BOX = _panel_box(.005, .885, .085, .950)
@@ -135,6 +186,7 @@ class WorldReader(CanvasReader):
         from .vision import Catalog
         # Same catalog as live play: every card at every evolution level.
         super().__init__(ocr, catalog or Catalog(allow_star_fallback=True))
+        self.frame = None          # the whole video frame (BGR), set by VodScanner
 
     def banner(self, image):
         """Rebuild the newer client's banner from the World HUD pieces."""
@@ -693,7 +745,7 @@ def frame_hud_boxes(frame, bar=False):
     return boxes
 
 
-class ModernReader(CanvasReader):
+class ModernReader(ClashTotals, CanvasReader):
     """CanvasReader on a canvas cut out of a video frame.
 
     The board scales with the window but the life/pillz HUD keeps its own
@@ -914,54 +966,6 @@ class ModernReader(CanvasReader):
             if word in ("victory", "defeat") and size >= .06:
                 return word
         return None
-
-    ATTACK_LABELS = {"yourattack": 0, "opponentattack": 1}
-
-    def attacks(self):
-        """(ours, theirs) attack on the clash screen, None where unread.
-
-        Each total sits right above or below its "YOUR ATTACK" / "OPPONENT
-        ATTACK" label and counts up while modifiers apply; the caller keeps
-        the last value read twice in a row."""
-        if self.frame is None:
-            return None
-        H, W = self.frame.shape[:2]
-        found = _full_ocr(self.ocr, self.frame)
-        boxes = []
-        for points, text, score in found:
-            xs, ys = [p[0] for p in points], [p[1] for p in points]
-            boxes.append((normalize(text), float(score), min(xs), max(xs), min(ys), max(ys)))
-        out = [None, None]
-        for key, score, x0, x1, y0, y1 in boxes:
-            side = self.ATTACK_LABELS.get(key)
-            lw, lh = x1 - x0, y1 - y0
-            plain = side is None and key == "attack" and score >= .9 and lh >= H / 20
-            if plain:
-                # World client: a big plain "ATTACK" with the total above it,
-                # ours over the card on the right, theirs on the left.
-                side = 0 if (x0 + x1) / 2 > W / 2 else 1
-            if side is None:
-                continue
-            near = [(min(abs(b[5] - y0), abs(b[4] - y1)), int(b[0])) for b in boxes
-                    if b[0].isdigit() and b[1] >= .8 and b[5] - b[4] >= (1.2 if plain else 1.5) * lh
-                    and x0 - .5 * lw <= (b[2] + b[3]) / 2 <= x1 + .5 * lw
-                    and (b[5] <= y0 + .3 * lh if plain else True)
-                    and min(abs(b[5] - y0), abs(b[4] - y1)) <= 2 * lh]
-            if not near:
-                # A lone digit is easily missed at full-frame scale: read the
-                # spaces above and below the label up close.
-                import cv2
-                from PIL import Image
-                image = Image.fromarray(cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB))
-                for top, bottom in ((y0 - (2.5 if plain else 4.5) * lh, y0),) + (() if plain else ((y1, y1 + 4.5 * lh),)):
-                    box = (max(0, x0 - .3 * lw) / W, max(0, top) / H, min(W, x1 + .3 * lw) / W, min(H, bottom) / H)
-                    digits = [t for t, _, _ in self.ocr.tokens(image, box, .8) if t.isdigit()]
-                    if len(digits) == 1:
-                        near.append((0, int(digits[0])))
-            if len({v for _, v in near}) == 1:
-                out[side] = near[0][1]
-        return tuple(out) if any(v is not None for v in out) else None
-
 
 class WorldLayout:
     """Older web client: bordered panel, warped onto the reference canvas.
