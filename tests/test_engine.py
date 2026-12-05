@@ -48,6 +48,16 @@ class EngineTests(unittest.TestCase):
         s = state(a=c, b=Card("B", 6, 2, 2, "B"))
         self.assertEqual(resolve(s, Move(0, 0), Move(0, 0)).players[0].life, 12)
 
+    def test_bonus_stop_bonus_beats_bonus_stop_ability(self):
+        # Bapho Ld (bonus Stop Opp. Bonus) vs Chelonite (bonus Stop Opp.
+        # Ability): Chelonite is "STOPPED!" and Bapho's -4 Power still applies.
+        a = Card("A", 4, 3, 2, "A", ability=parse_effect("-4 Opp. Power, Min 3"),
+                 bonus=parse_effect("Stop Opp. Bonus"))
+        b = Card("B", 9, 3, 2, "B", bonus=parse_effect("Stop Opp. Ability"))
+        s = State((Player((a, a)), Player((b, b))), 0)
+        # 4x2 = 8 beats Chelonite's 5x1 only if the -4 applied.
+        self.assertEqual(resolve(s, Move(0, 1), Move(0, 0)).players[1].life, 11)
+
     def test_attack_above_byte_limit(self):
         s = state(a=Card("A", 30, 4, 3, "A"), pillz=12)
         self.assertEqual(resolve(s, Move(0, 12), Move(0, 12)).players[1].life, 10)

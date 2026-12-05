@@ -740,7 +740,13 @@ def resolve(state: State, first: Move, second: Move, detail: dict | None = None)
     stop_bonus_raw=[any(e.stat=="stop_bonus" for e in pre[1-i]+bon[1-i]) for i in range(2)]
     ability_protected=[any(e.stat=="protect_ability" for e in bon[i])
                        and not stop_bonus_raw[i] for i in range(2)]
-    blocked = [any(e.stat == "stop_ability" for e in pre[1-i]+bon[1-i])
+    # Bonus against bonus: a Stop Opp. Bonus cancels an opposing bonus's Stop
+    # Opp. Ability before it acts (seen on video: Bapho Ld's bonus marks
+    # Chelonite "STOPPED!" and Bapho's own ability still applies).
+    bonus_stopped_by_bonus=[any(e.stat=="stop_bonus" for e in bon[1-i])
+                            and not any(e.stat=="protect_bonus" for e in pre[i]) for i in range(2)]
+    blocked = [(any(e.stat == "stop_ability" for e in pre[1-i])
+                or (any(e.stat == "stop_ability" for e in bon[1-i]) and not bonus_stopped_by_bonus[1-i]))
                and not ability_protected[i] for i in range(2)]
     abilities=[tuple(e for e in abil[i] if "stop" in e.gates) if blocked[i] else pre[i]
                for i in range(2)]
