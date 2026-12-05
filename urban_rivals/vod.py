@@ -932,14 +932,20 @@ class ModernReader(CanvasReader):
             xs, ys = [p[0] for p in points], [p[1] for p in points]
             boxes.append((normalize(text), float(score), min(xs), max(xs), min(ys), max(ys)))
         out = [None, None]
-        for key, _, x0, x1, y0, y1 in boxes:
+        for key, score, x0, x1, y0, y1 in boxes:
             side = self.ATTACK_LABELS.get(key)
+            lw, lh = x1 - x0, y1 - y0
+            plain = side is None and key == "attack" and score >= .9 and lh >= H / 20
+            if plain:
+                # World client: a big plain "ATTACK" with the total above it,
+                # ours over the card on the right, theirs on the left.
+                side = 0 if (x0 + x1) / 2 > W / 2 else 1
             if side is None:
                 continue
-            lw, lh = x1 - x0, y1 - y0
             near = [(min(abs(b[5] - y0), abs(b[4] - y1)), int(b[0])) for b in boxes
-                    if b[0].isdigit() and b[1] >= .8 and b[5] - b[4] >= 1.5 * lh
+                    if b[0].isdigit() and b[1] >= .8 and b[5] - b[4] >= (1.2 if plain else 1.5) * lh
                     and x0 - .5 * lw <= (b[2] + b[3]) / 2 <= x1 + .5 * lw
+                    and (b[5] <= y0 + .3 * lh if plain else True)
                     and min(abs(b[5] - y0), abs(b[4] - y1)) <= 2 * lh]
             if not near:
                 # A lone digit is easily missed at full-frame scale: read the
@@ -947,7 +953,7 @@ class ModernReader(CanvasReader):
                 import cv2
                 from PIL import Image
                 image = Image.fromarray(cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB))
-                for top, bottom in ((y0 - 4.5 * lh, y0), (y1, y1 + 4.5 * lh)):
+                for top, bottom in ((y0 - (2.5 if plain else 4.5) * lh, y0),) + (() if plain else ((y1, y1 + 4.5 * lh),)):
                     box = (max(0, x0 - .3 * lw) / W, max(0, top) / H, min(W, x1 + .3 * lw) / W, min(H, bottom) / H)
                     digits = [t for t, _, _ in self.ocr.tokens(image, box, .8) if t.isdigit()]
                     if len(digits) == 1:

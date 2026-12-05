@@ -302,6 +302,23 @@ THEIRS = (card("E", 6, 4, "Y"), card("F", 7, 3, "Y"), card("G", 5, 5, "Y"), card
 START = State((Player(OURS, 12, 12), Player(THEIRS, 12, 12)), leader=0, day=True)
 
 
+class WorldClashTests(unittest.TestCase):
+    def test_plain_attack_labels_side_by_position(self):
+        # World client, part 46 at 3832 s: theirs 70 under the left card,
+        # ours 80 over the right card (OCR boxes as read from the video).
+        from unittest import mock
+        from urban_rivals import vod
+        def box(text, x0, x1, y0, y1):
+            return ([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], text, 1.0)
+        found = [box("80", 850, 950, 75, 130), box("ATTACK", 845, 961, 129, 170),
+                 box("70", 322, 415, 410, 482), box("ATTACK", 310, 425, 470, 514),
+                 box("Attack +8", 871, 948, 449, 471), box("8", 275, 295, 312, 337)]
+        reader = vod.ModernReader.__new__(vod.ModernReader)
+        reader.frame, reader.ocr = np.zeros((606, 1280, 3), np.uint8), None
+        with mock.patch.object(vod, "_full_ocr", return_value=found):
+            self.assertEqual(reader.attacks(), (80, 70))
+
+
 class FakeReader:
     """Stands in for WorldReader: one scripted reading per frame."""
     initial_hand = None
