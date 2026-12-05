@@ -318,6 +318,24 @@ class WorldClashTests(unittest.TestCase):
         with mock.patch.object(vod, "_full_ocr", return_value=found):
             self.assertEqual(reader.attacks(), (80, 70))
 
+    def test_hidden_opponent_label_takes_the_other_big_total(self):
+        # Part 55 at 222.5 s: the "OPPONENT ATTACK" label is under the pillz
+        # icons; its 30 is the one other number as big as our 36.
+        from unittest import mock
+        from urban_rivals import vod
+        def box(text, x0, x1, y0, y1):
+            return ([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], text, 1.0)
+        found = [box("36", 783, 864, 72, 134), box("YOURATTACK", 786, 868, 145, 160),
+                 box("4", 793, 807, 479, 493), box("30", 162, 246, 528, 588),
+                 box("3", 426, 440, 694, 709)]
+        reader = vod.ModernReader.__new__(vod.ModernReader)
+        reader.frame, reader.ocr = np.zeros((720, 1036, 3), np.uint8), None
+        with mock.patch.object(vod, "_full_ocr", return_value=found):
+            self.assertEqual(reader.attacks(), (36, 30))
+        # Two such numbers: no guess.
+        with mock.patch.object(vod, "_full_ocr", return_value=found + [box("25", 300, 380, 300, 360)]):
+            self.assertEqual(reader.attacks(), (36, None))
+
 
 class ClockIconTests(unittest.TestCase):
     """The game clock top right: yellow sun = day, blue moon = night."""
@@ -498,6 +516,31 @@ class ScannerTests(unittest.TestCase):
         # Nothing read after the clash: nothing to check against.
         self.assertEqual(self.final_rows(state, (30, 24), set(), "victory"), [])
         self.assertEqual(self.final_rows(state, (None, 24), {(6, 0)}, "victory"), [])
+
+    def test_knock_out_rebuilt_when_the_hud_still_shows_the_old_life(self):
+        # Part 55: the result screen comes before the HUD shows the 0, so the
+        # last life read is the one from before the clash (6, 2).
+        state = State((Player(OURS, 6, 5, used=(0, 1, 2)), Player(THEIRS, 2, 2, used=(0, 1, 2))),
+                      leader=0, round=4, day=True)
+        rows = self.final_rows(state, (30, 24), {(6, 2)}, "victory")
+        self.assertEqual((rows[0]["played"], rows[0]["pillz"]), ([3, 3], [5, 2]))
+        # They can't afford Fury (2 pillz after a bid of 2): known. Ours
+        # can't be paid either (5 bid of 5).
+        self.assertEqual(rows[0]["fury"], [False, False])
+        # Another life for the winner, or a loser's life that is neither the
+        # old one nor 0: no row.
+        self.assertEqual(self.final_rows(state, (30, 24), {(5, 2)}, "victory"), [])
+        self.assertEqual(self.final_rows(state, (30, 24), {(6, 1)}, "victory"), [])
+
+    def test_knock_out_leaves_fury_unknown_when_nothing_shows_it(self):
+        # We bid 1 (D: 5 x 2 = 10) with 4 pillz left, enough for Fury; they
+        # are knocked out either way, so our Fury and after-pillz are unknown.
+        state = State((Player(OURS, 6, 5, used=(0, 1, 2)), Player(THEIRS, 2, 0, used=(0, 1, 2))),
+                      leader=0, round=4, day=True)
+        rows = self.final_rows(state, (10, 8), {(6, 2)}, "victory")
+        self.assertEqual((rows[0]["pillz"], rows[0]["fury"]), ([1, 0], [None, False]))
+        self.assertIsNone(rows[0]["after"][0]["pillz"])
+        self.assertEqual(rows[0]["after"][1]["pillz"], 0)
 
     def test_last_round_is_not_rebuilt_before_round_four(self):
         # A knock-out before round 4 looks the same as a missed board.

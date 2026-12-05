@@ -161,11 +161,14 @@ class MatchRecorder:
             pass  # recording must never stop play
 
     def round(self, match_id: str, mode: str, before: State, after: State, spent,
-              final: bool = False, filled: bool = False) -> dict | None:
+              final: bool = False, filled: bool = False, fury_known=None) -> dict | None:
         """Record the round that turned `before` into `after` (one card each).
 
         final: the match's last round, reconstructed by the engine (no board
-        follows it); marked so it can be told apart."""
+        follows it); marked so it can be told apart.
+        fury_known: for a rebuilt final round, (ours, theirs) Fury where every
+        fit agrees, None where they don't; that side's Fury and after-pillz
+        are then stored as unknown."""
         new = [set(after.players[i].used) - set(before.players[i].used) for i in range(2)]
         if any(len(s) != 1 for s in new):
             return None
@@ -193,6 +196,8 @@ class MatchRecorder:
                     before, after, ours_m, theirs_m, corrected = fix
                     ours_p, theirs_p, replays = ours_m.pillz, theirs_m.pillz, True
             fury = infer_fury(before, Move(ours_i, ours_p), Move(theirs_i, theirs_p), after)
+            if fury_known is not None:
+                fury = tuple(fury_known)
         else:
             replays = None
         won = after.players[0].last_won
@@ -206,6 +211,10 @@ class MatchRecorder:
             "winner": None if won is None else (0 if won else 1),
             "replays": replays,
         }
+        if fury_known is not None:
+            for i in range(2):
+                if fury_known[i] is None:
+                    entry["after"][i]["pillz"] = None
         if corrected is not None:
             # One read value changed (a 1/7, 2/7, 3/8 digit swap or a bet added
             # back): the only such change the engine replays.

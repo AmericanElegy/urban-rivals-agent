@@ -163,6 +163,8 @@ class ClashTotals:
             xs, ys = [p[0] for p in points], [p[1] for p in points]
             boxes.append((normalize(text), float(score), min(xs), max(xs), min(ys), max(ys)))
         out = [None, None]
+        heights = [None, None]     # height of each total read beside its label
+        labelled = [False, False]
         for key, score, x0, x1, y0, y1 in boxes:
             side = self.ATTACK_LABELS.get(key)
             lw, lh = x1 - x0, y1 - y0
@@ -173,7 +175,8 @@ class ClashTotals:
                 side = 0 if (x0 + x1) / 2 > W / 2 else 1
             if side is None:
                 continue
-            near = [(min(abs(b[5] - y0), abs(b[4] - y1)), int(b[0])) for b in boxes
+            labelled[side] = True
+            near = [(min(abs(b[5] - y0), abs(b[4] - y1)), int(b[0]), b[5] - b[4], (b[2] + b[3]) / 2) for b in boxes
                     if b[0].isdigit() and b[1] >= .8 and b[5] - b[4] >= (1.2 if plain else 1.5) * lh
                     and x0 - .5 * lw <= (b[2] + b[3]) / 2 <= x1 + .5 * lw
                     and (b[5] <= y0 + .3 * lh if plain else True)
@@ -188,9 +191,23 @@ class ClashTotals:
                     box = (max(0, x0 - .3 * lw) / W, max(0, top) / H, min(W, x1 + .3 * lw) / W, min(H, bottom) / H)
                     digits = [t for t, _, _ in self.ocr.tokens(image, box, .8) if t.isdigit()]
                     if len(digits) == 1:
-                        near.append((0, int(digits[0])))
-            if len({v for _, v in near}) == 1:
+                        near.append((0, int(digits[0]), None, None))
+            if len({n[1] for n in near}) == 1:
                 out[side] = near[0][1]
+                if near[0][2] is not None:
+                    heights[side] = (near[0][2], near[0][3])
+        for side in range(2):
+            other = 1 - side
+            if out[side] is not None or labelled[side] or heights[other] is None:
+                continue
+            # The newer client's small "OPPONENT ATTACK" label is often hidden
+            # under the pillz icons; its total is the one other number as big
+            # as ours, on the other half of the frame.
+            h, x = heights[other]
+            big = {int(b[0]) for b in boxes if b[0].isdigit() and b[1] >= .9
+                   and b[5] - b[4] >= .8 * h and ((b[2] + b[3]) / 2 > W / 2) != (x > W / 2)}
+            if len(big) == 1:
+                out[side] = big.pop()
         return tuple(out) if any(v is not None for v in out) else None
 
 
@@ -1184,15 +1201,30 @@ class VodScanner:
                 us, them = after.players[0].life, after.players[1].life
                 if not after.terminal or us == them or (us > them) != (result == "victory"):
                     continue
-                if (us, them) not in self.lives:
+                winner = 0 if us > them else 1
+                # On a knock-out the HUD never shows the 0: the result screen
+                # comes first (part 55): the loser's life still reads as before
+                # the clash, and the winner's must match.
+                loser = 1 - winner
+                knocked_out = min(us, them) == 0 and any(
+                    l[winner] == (us, them)[winner] and l[loser] == state.players[loser].life for l in self.lives)
+                if (us, them) not in self.lives and not knocked_out:
                     continue
                 fits.append((ours, theirs, after))
-        if len(fits) != 1:
+        # The bids must be unique; Fury may stay unknown on a side where it
+        # changes nothing that was read (the loser's, on a knock-out).
+        if len({(o.pillz, t.pillz) for o, t, _ in fits}) != 1:
             return
-        ours, theirs, after = fits[0]
+        lives = {tuple(p.life for p in a.players) for _, _, a in fits}
+        if len(lives) != 1:
+            return
+        fury = tuple(fits[0][i].fury if all(f[i].fury == fits[0][i].fury for f in fits) else None
+                     for i in range(2))
+        ours, theirs, after = next(f for f in fits if all(fury[i] is None or f[i].fury == fury[i] for i in range(2)))
         bids = [[None] * len(state.players[i].hand) for i in range(2)]
         bids[0][ours.card], bids[1][theirs.card] = ours.pillz, theirs.pillz
-        if self.recorder.round(self.match_id, self.mode, state, after, bids, final=True) is not None:
+        if self.recorder.round(self.match_id, self.mode, state, after, bids, final=True,
+                               fury_known=fury) is not None:
             self.rounds += 1
 
     def _last_candidate(self) -> None:
