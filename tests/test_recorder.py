@@ -73,6 +73,16 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual((night["day"], night["day_inferred"]), (False, True))  # 4*3=12 loses
         self.assertNotIn("day_inferred", plain)
 
+    def test_row_says_whether_the_engine_replays_it(self):
+        after = resolve(START, Move(0, 3), Move(2, 1))
+        misread = replace(after, players=(replace(after.players[0], pillz=after.players[0].pillz - 5), after.players[1]))
+        spent = ((3, None, None, None), (None, None, 1, None))
+        with tempfile.TemporaryDirectory() as d:
+            rec = MatchRecorder(Path(d) / "m.jsonl")
+            self.assertIs(rec.round("m1", "vod", START, after, spent)["replays"], True)
+            self.assertIs(rec.round("m2", "vod", START, misread, spent)["replays"], False)
+            self.assertIsNone(rec.round("m3", "vod", START, after, ((None,) * 4, (None, None, 1, None)))["replays"])
+
     def test_unknown_fury_when_life_does_not_pin_it(self):
         # The loser's Fury never shows in life/pillz beyond its cost, so the
         # cost alone identifies it; without a pillz read nothing is inferred.

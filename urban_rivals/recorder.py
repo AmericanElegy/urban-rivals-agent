@@ -44,19 +44,27 @@ def row_effects(resources: dict) -> tuple:
     return tuple(Persistent(**e) for e in resources.get("effects", ()))
 
 
-def infer_fury(before: State, ours: Move, theirs: Move, after: State):
-    """(our_fury, their_fury) if exactly one combination explains the new
-    life/pillz on screen, else None for the ambiguous side(s)."""
+def fury_fits(before: State, ours: Move, theirs: Move, after: State):
+    """The (our_fury, their_fury) combinations that reproduce the new
+    life/pillz on screen, or None when the engine can't resolve the round."""
     target = (tuple(p.life for p in after.players), tuple(p.pillz for p in after.players))
-    fits = []
+    fits, resolved = [], False
     for f0 in (False, True):
         for f1 in (False, True):
             try:
                 s = resolve(before, Move(ours.card, ours.pillz, f0), Move(theirs.card, theirs.pillz, f1))
             except ValueError:
                 continue
+            resolved = True
             if (tuple(p.life for p in s.players), tuple(p.pillz for p in s.players)) == target:
                 fits.append((f0, f1))
+    return fits if resolved else None
+
+
+def infer_fury(before: State, ours: Move, theirs: Move, after: State):
+    """(our_fury, their_fury) if exactly one combination explains the new
+    life/pillz on screen, else None for the ambiguous side(s)."""
+    fits = fury_fits(before, ours, theirs, after) or []
     if not fits:
         return None, None
     ours_f = fits[0][0] if all(f[0] == fits[0][0] for f in fits) else None
@@ -119,6 +127,12 @@ class MatchRecorder:
                     if day is not None:
                         before, day_inferred = replace(before, day=day), True
             fury = infer_fury(before, Move(ours_i, ours_p), Move(theirs_i, theirs_p), after)
+            fits = fury_fits(before, Move(ours_i, ours_p), Move(theirs_i, theirs_p), after)
+            # Whether the engine reproduces what was read: False flags a likely
+            # misread (or a rule gap), None a round the engine can't resolve.
+            replays = None if fits is None else bool(fits)
+        else:
+            replays = None
         won = after.players[0].last_won
         entry = {
             "type": "round", "time": time.time(), "match": match_id, "mode": mode,
@@ -128,6 +142,7 @@ class MatchRecorder:
             "before": _resources(before), "after": _resources(after),
             "played": [ours_i, theirs_i], "pillz": [ours_p, theirs_p], "fury": list(fury),
             "winner": None if won is None else (0 if won else 1),
+            "replays": replays,
         }
         if day_inferred:
             # Clock not read; the only one of Day/Night that fits the result.
