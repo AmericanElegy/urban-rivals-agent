@@ -915,6 +915,47 @@ class ModernReader(CanvasReader):
                 return word
         return None
 
+    ATTACK_LABELS = {"yourattack": 0, "opponentattack": 1}
+
+    def attacks(self):
+        """(ours, theirs) attack on the clash screen, None where unread.
+
+        Each total sits right above or below its "YOUR ATTACK" / "OPPONENT
+        ATTACK" label and counts up while modifiers apply; the caller keeps
+        the last value read twice in a row."""
+        if self.frame is None:
+            return None
+        H, W = self.frame.shape[:2]
+        found = _full_ocr(self.ocr, self.frame)
+        boxes = []
+        for points, text, score in found:
+            xs, ys = [p[0] for p in points], [p[1] for p in points]
+            boxes.append((normalize(text), float(score), min(xs), max(xs), min(ys), max(ys)))
+        out = [None, None]
+        for key, _, x0, x1, y0, y1 in boxes:
+            side = self.ATTACK_LABELS.get(key)
+            if side is None:
+                continue
+            lw, lh = x1 - x0, y1 - y0
+            near = [(min(abs(b[5] - y0), abs(b[4] - y1)), int(b[0])) for b in boxes
+                    if b[0].isdigit() and b[1] >= .8 and b[5] - b[4] >= 1.5 * lh
+                    and x0 - .5 * lw <= (b[2] + b[3]) / 2 <= x1 + .5 * lw
+                    and min(abs(b[5] - y0), abs(b[4] - y1)) <= 2 * lh]
+            if not near:
+                # A lone digit is easily missed at full-frame scale: read the
+                # spaces above and below the label up close.
+                import cv2
+                from PIL import Image
+                image = Image.fromarray(cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB))
+                for top, bottom in ((y0 - 4.5 * lh, y0), (y1, y1 + 4.5 * lh)):
+                    box = (max(0, x0 - .3 * lw) / W, max(0, top) / H, min(W, x1 + .3 * lw) / W, min(H, bottom) / H)
+                    digits = [t for t, _, _ in self.ocr.tokens(image, box, .8) if t.isdigit()]
+                    if len(digits) == 1:
+                        near.append((0, int(digits[0])))
+            if len({v for _, v in near}) == 1:
+                out[side] = near[0][1]
+        return tuple(out) if any(v is not None for v in out) else None
+
 
 class WorldLayout:
     """Older web client: bordered panel, warped onto the reference canvas.
@@ -989,7 +1030,7 @@ class VodScanner:
     debug_dir: Path | None = None
     redetect_after: int = 40          # unreadable frames before looking for the panel again
     min_gap: float = .45              # seconds between the two matching reads
-    rebuild_final: bool = False       # _final_round: off until its pillz read is reliable
+    rebuild_final: bool = True        # _final_round, from the clash screen's attack totals
     keep_candidate: float = 4.0       # a failed read in between does not drop a reading this young
     layout: object = None             # WorldLayout (default) or ModernLayout
     panel: object = None              # geometry from detect_client, if known
@@ -1008,11 +1049,20 @@ class VodScanner:
         self._hud_checked = float("-inf")
         self._hud_seen = None      # last life/pillz read during the current round
         self.post_bid = None       # the same read twice in a row: pillz after the bids
+        self._round_reads()
+
+    def _round_reads(self) -> None:
+        """Forget what was read between the boards of the previous round."""
+        self.post_bid = self._hud_seen = None
+        self.lives = set()                 # life pairs read twice in a row on the HUD
+        self.attack = [None, None]         # clash-screen totals read twice in a row
+        self._attack_seen = (None, None)
+        self._attack_checked = float("-inf")
 
     def _note_hud(self, image, t) -> None:
         """Between the boards, the HUD shows pillz already moved into the bids.
         Kept for the match's last round, which no board follows."""
-        if t - self._hud_checked < 1.5:
+        if t - self._hud_checked < (.5 if self._last_round() else 1.5):
             return
         self._hud_checked = t
         read = getattr(self.reader, "read_resources", None)
@@ -1028,52 +1078,65 @@ class VodScanner:
             return
         if reading == self._hud_seen:
             self.post_bid = reading
+            self.lives.add(reading[0])
         self._hud_seen = reading
 
-    def _final_round(self, result: str) -> None:
-        """Record the last round from the board before it, the pillz left
-        after the bids, and the match result: only if exactly one choice of
-        cards and Fury reproduces the result in the engine."""
-        from .engine import Move, resolve
-        state, seen = self.state, self.post_bid
-        if not self.rebuild_final:
-            # Off: a spot check against the video found the HUD pillz read
-            # before the bids were taken (opponent bid 3, rebuilt as 0), and
-            # the engine still found a "unique" fit.
+    def _last_round(self) -> bool:
+        return self.state is not None and all(len(p.hand) - len(p.used) == 1 for p in self.state.players)
+
+    def _note_attack(self, t) -> None:
+        """The clash screen of the match's last round: keep each side's attack
+        total once it reads the same twice in a row (it counts up while the
+        modifiers apply, so a later steady value replaces an earlier one)."""
+        read = getattr(self.reader, "attacks", None)
+        if read is None or not self._last_round() or t - self._attack_checked < .4:
             return
-        if state is None or seen is None or result not in ("victory", "defeat"):
-            return
-        if any(len(p.hand) - len(p.used) != 1 for p in state.players):
-            # Only when one card is left each: before that, a missed board
-            # looks the same as a knock-out, and the engine would invent one.
-            return
-        spent = [state.players[i].pillz - seen[1][i] for i in range(2)]
-        options = []
+        self._attack_checked = t
+        values = read() or (None, None)
         for side in range(2):
-            p = state.players[side]
-            cards = [i for i in range(len(p.hand)) if i not in p.used]
-            furies = (False, True) if spent[side] >= 3 else (False,)
-            options.append([Move(c, spent[side] - 3 * f, f) for c in cards for f in furies])
+            if values[side] is not None and values[side] == self._attack_seen[side]:
+                self.attack[side] = values[side]
+        self._attack_seen = tuple(values)
+
+    def _final_round(self, result: str) -> None:
+        """Record the match's last round from the board before it (one card
+        left each), the attack totals on its clash screen and the life the HUD
+        showed after it: only if exactly one choice of bids and Fury
+        reproduces all of them, and the result, in the engine.
+
+        (An earlier version used the HUD pillz after the bids, which can be
+        read before the bids are placed; the attack totals cannot.)"""
+        from .engine import Move, resolve
+        state = self.state
+        if not self.rebuild_final or state is None or result not in ("victory", "defeat"):
+            return
+        if not self._last_round() or self.attack[0] is None or not self.lives:
+            # Before the last round a missed board looks like a knock-out.
+            return
+        options = []
+        for p in state.players:
+            card = next(i for i in range(len(p.hand)) if i not in p.used)
+            options.append([Move(card, bid, fury) for fury in (False, True)
+                            for bid in range(p.pillz - 3 * fury + 1)])
         fits = []
         for ours in options[0]:
             for theirs in options[1]:
+                detail = {}
                 try:
-                    after = resolve(state, ours, theirs)
+                    after = resolve(state, ours, theirs, detail)
                 except ValueError:
                     continue
-                us, them = after.players[0].life, after.players[1].life
-                if not after.terminal:
+                if any(self.attack[i] is not None and detail["attack"][i] != self.attack[i] for i in range(2)):
                     continue
-                if (us > them) != (result == "victory") or us == them:
+                us, them = after.players[0].life, after.players[1].life
+                if not after.terminal or us == them or (us > them) != (result == "victory"):
+                    continue
+                if (us, them) not in self.lives:
                     continue
                 fits.append((ours, theirs, after))
-        cards = {(o.card, th.card) for o, th, _ in fits}
-        if len(cards) != 1:
+        if len(fits) != 1:
             return
         ours, theirs, after = fits[0]
-        if len({(o.fury, th.fury) for o, th, _ in fits}) != 1:
-            # Fury changes the bid; with more than one fit the bid is unknown.
-            return
         bids = [[None] * len(state.players[i].hand) for i in range(2)]
         bids[0][ours.card], bids[1][theirs.card] = ours.pillz, theirs.pillz
         if self.recorder.round(self.match_id, self.mode, state, after, bids, final=True) is not None:
@@ -1092,7 +1155,7 @@ class VodScanner:
         entry = self.recorder.round(self.match_id, self.mode, self.state, state, spent)
         if entry is not None:
             self.rounds += 1
-        self.post_bid = self._hud_seen = None
+        self._round_reads()
         self.state = state
 
     def _fill_gap(self, board) -> None:
@@ -1161,7 +1224,7 @@ class VodScanner:
         return bool(match) and (self.state is None or int(match[1]) != self.state.round)
 
     def _new_match(self):
-        self.post_bid = self._hud_seen = None
+        self._round_reads()
         self.state = None
         self.candidate = None
         self.reader.initial_hand = None
@@ -1203,6 +1266,7 @@ class VodScanner:
             self.dense = self._want_dense(image)
             if self.state is not None and not self.finished and not self.reader.banner(image):
                 self._note_hud(image, t)
+                self._note_attack(t)
             # The result screen stays up for seconds: check it every 2 s.
             if (not self.dense and not self.reader.banner(image)
                     and t - self._result_checked >= 2.0):
@@ -1268,7 +1332,7 @@ class VodScanner:
                     image.save(self.debug_dir / f"{stem}_{t:07.1f}_r{entry['round']}.png")
         if self.state is None or board.state.round >= self.state.round:
             if self.state is None or board.state.round > self.state.round:
-                self.post_bid = self._hud_seen = None
+                self._round_reads()
             self.state = board.state
         self.dense = False
 

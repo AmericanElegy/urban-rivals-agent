@@ -434,39 +434,54 @@ class ScannerTests(unittest.TestCase):
         rows = self.run_script([first, first, second, None])
         self.assertEqual(rows, [])
 
-    def final_rows(self, state, post_bid, result):
+    def final_rows(self, state, attack, lives, result):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "matches.jsonl"
-            scanner = VodScanner(FakeReader([]), TaggedRecorder(MatchRecorder(out), "stream.mkv"),
-                                 rebuild_final=True)
-            scanner.state, scanner.post_bid = state, post_bid
+            scanner = VodScanner(FakeReader([]), TaggedRecorder(MatchRecorder(out), "stream.mkv"))
+            scanner.state, scanner.attack, scanner.lives = state, list(attack), set(lives)
             scanner._final_round(result)
             return [json.loads(l) for l in out.read_text().splitlines()] if out.exists() else []
 
-    def test_last_round_rebuilt_from_pillz_after_bids_and_result(self):
+    def test_last_round_rebuilt_from_clash_attacks_and_life(self):
         # Round 4: one card left each. We bid all 5 (D: 5 x 6 = 30) against
-        # their 2 (H: 8 x 3 = 24) and win; Fury (2 + Fury: 15) would lose.
+        # their 2 (H: 8 x 3 = 24) and knock them out.
         state = State((Player(OURS, 6, 5, used=(0, 1, 2)), Player(THEIRS, 4, 2, used=(0, 1, 2))),
                       leader=0, round=4, day=True)
-        rows = self.final_rows(state, ((6, 4), (0, 0)), "victory")
+        rows = self.final_rows(state, (30, 24), {(6, 0)}, "victory")
         self.assertEqual(len(rows), 1)
         self.assertTrue(rows[0]["final"])
         self.assertEqual((rows[0]["played"], rows[0]["pillz"], rows[0]["fury"]), ([3, 3], [5, 2], [False, False]))
-        # A result the engine cannot reproduce writes nothing.
-        self.assertEqual(self.final_rows(state, ((6, 4), (0, 0)), "defeat"), [])
-        # Without pillz read after the bids there is nothing to rebuild.
-        self.assertEqual(self.final_rows(state, None, "victory"), [])
+        # Anything the engine cannot reproduce writes nothing: another
+        # attack, another life, another result.
+        self.assertEqual(self.final_rows(state, (31, 24), {(6, 0)}, "victory"), [])
+        self.assertEqual(self.final_rows(state, (30, 24), {(6, 1)}, "victory"), [])
+        self.assertEqual(self.final_rows(state, (30, 24), {(6, 0)}, "defeat"), [])
+        # Their attack unread: bids 0, 1 and 2 all lose to 30, so no row.
+        self.assertEqual(self.final_rows(state, (30, None), {(6, 0)}, "victory"), [])
+        # Nothing read after the clash: nothing to check against.
+        self.assertEqual(self.final_rows(state, (30, 24), set(), "victory"), [])
+        self.assertEqual(self.final_rows(state, (None, 24), {(6, 0)}, "victory"), [])
 
-    def test_last_round_with_several_possible_cards_is_not_guessed(self):
-        # Round 2 knock-out: several card pairs explain the result.
-        state = State((Player(OURS, 14, 12, used=(0,)), Player(THEIRS, 3, 12, used=(0,))),
-                      leader=0, round=2, day=True)
-        self.assertEqual(self.final_rows(state, ((14, 3), (8, 12)), "victory"), [])
-        # Even a single fitting knock-out is not trusted before round 4: a
-        # missed board ends the reading the same way.
+    def test_last_round_is_not_rebuilt_before_round_four(self):
+        # A knock-out before round 4 looks the same as a missed board.
         state = State((Player(OURS, 14, 12, used=(0, 1)), Player(THEIRS, 2, 1, used=(0, 1))),
                       leader=0, round=3, day=True)
-        self.assertEqual(self.final_rows(state, ((14, 0), (0, 0)), "victory"), [])
+        self.assertEqual(self.final_rows(state, (14, 10), {(14, 0)}, "victory"), [])
+
+    def test_clash_attack_kept_once_read_twice(self):
+        class Reader(FakeReader):
+            reads = [(16, None), (16, 0), (16, 8), (None, 8), (24, 8), (24, 8)]
+            def attacks(self):
+                return self.reads.pop(0)
+        state = State((Player(OURS, 6, 5, used=(0, 1, 2)), Player(THEIRS, 4, 2, used=(0, 1, 2))),
+                      leader=0, round=4, day=True)
+        scanner = VodScanner(Reader([]), None)
+        scanner.state = state
+        kept = []
+        for i in range(6):
+            scanner._note_attack(10 + i * .5)
+            kept.append(tuple(scanner.attack))
+        self.assertEqual(kept, [(None, None), (16, None), (16, None), (16, 8), (16, 8), (24, 8)])
 
     def test_result_without_a_read_match_is_not_recorded(self):
         self.assertEqual(self.run_script(["defeat"] * 5 + [None]), [])
