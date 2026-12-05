@@ -92,6 +92,47 @@ def infer_day(before: State, ours: Move, theirs: Move, after: State):
     return fits.pop() if len(fits) == 1 else None
 
 
+# Digits the OCR mixes up on the HUD and bets, seen on video: "11" read "17"
+# on a poisoned (green) life bar, a starting "12" read "17", "3" vs "8".
+CONFUSED = {"7": ("1", "2"), "3": ("8",), "8": ("3",)}
+
+
+def _confusions(value):
+    text, out = str(value), []
+    for i, ch in enumerate(text):
+        for alt in CONFUSED.get(ch, ()):
+            out.append(int(text[:i] + alt + text[i + 1:]))
+    return out
+
+
+def correct_misread(before: State, after: State, ours: Move, theirs: Move):
+    """(before, after, ours, theirs, note) with the one confusable-digit swap in
+    one read value that lets the engine replay the round, when exactly one
+    swap does; else None."""
+    found = []
+    for which, state in (("before", before), ("after", after)):
+        for side in (0, 1):
+            for stat in ("life", "pillz"):
+                read = getattr(state.players[side], stat)
+                for value in _confusions(read):
+                    players = list(state.players)
+                    players[side] = replace(players[side], **{stat: value})
+                    try:
+                        changed = replace(state, players=tuple(players))
+                    except ValueError:
+                        continue
+                    b, a = (changed, after) if which == "before" else (before, changed)
+                    if fury_fits(b, ours, theirs, a):
+                        found.append((b, a, ours, theirs,
+                                      {"field": f"{which}[{side}].{stat}", "read": read, "used": value}))
+    for side, move in ((0, ours), (1, theirs)):
+        for value in _confusions(move.pillz):
+            o, t = (Move(ours.card, value), theirs) if side == 0 else (ours, Move(theirs.card, value))
+            if fury_fits(before, o, t, after):
+                found.append((before, after, o, t, {"field": f"bid[{side}]", "read": move.pillz, "used": value}))
+    return found[0] if len(found) == 1 else None
+
+
 class MatchRecorder:
     def __init__(self, path: str | Path):
         self.path = Path(path)
@@ -116,21 +157,27 @@ class MatchRecorder:
         ours_i, theirs_i = (next(iter(s)) for s in new)
         ours_p, theirs_p = spent[0][ours_i], spent[1][theirs_i]
         fury = (None, None)
-        day_inferred = False
+        day_inferred, corrected = False, None
         if ours_p is not None and theirs_p is not None:
             if before.day is None:
                 try:
                     resolve(before, Move(ours_i, ours_p), Move(theirs_i, theirs_p))
                 except ValueError as e:
                     # Only when the unread clock is what stops the replay.
-                    day = infer_day(before, Move(ours_i, ours_p), Move(theirs_i, theirs_p), after)                         if "Day/Night" in str(e) else None
-                    if day is not None:
-                        before, day_inferred = replace(before, day=day), True
-            fury = infer_fury(before, Move(ours_i, ours_p), Move(theirs_i, theirs_p), after)
+                    if "Day/Night" in str(e):
+                        day = infer_day(before, Move(ours_i, ours_p), Move(theirs_i, theirs_p), after)
+                        if day is not None:
+                            before, day_inferred = replace(before, day=day), True
             fits = fury_fits(before, Move(ours_i, ours_p), Move(theirs_i, theirs_p), after)
             # Whether the engine reproduces what was read: False flags a likely
             # misread (or a rule gap), None a round the engine can't resolve.
             replays = None if fits is None else bool(fits)
+            if replays is False:
+                fix = correct_misread(before, after, Move(ours_i, ours_p), Move(theirs_i, theirs_p))
+                if fix is not None:
+                    before, after, ours_m, theirs_m, corrected = fix
+                    ours_p, theirs_p, replays = ours_m.pillz, theirs_m.pillz, True
+            fury = infer_fury(before, Move(ours_i, ours_p), Move(theirs_i, theirs_p), after)
         else:
             replays = None
         won = after.players[0].last_won
@@ -144,6 +191,9 @@ class MatchRecorder:
             "winner": None if won is None else (0 if won else 1),
             "replays": replays,
         }
+        if corrected is not None:
+            # One read digit swapped (1/7, 2/7, 3/8): the only swap the engine replays.
+            entry["corrected"] = corrected
         if day_inferred:
             # Clock not read; the only one of Day/Night that fits the result.
             entry["day_inferred"] = True

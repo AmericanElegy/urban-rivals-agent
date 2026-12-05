@@ -75,13 +75,28 @@ class RecorderTests(unittest.TestCase):
 
     def test_row_says_whether_the_engine_replays_it(self):
         after = resolve(START, Move(0, 3), Move(2, 1))
-        misread = replace(after, players=(replace(after.players[0], pillz=after.players[0].pillz - 5), after.players[1]))
+        # 12 life read as 14: no confusable digit explains it.
+        misread = replace(after, players=(replace(after.players[0], life=14), after.players[1]))
         spent = ((3, None, None, None), (None, None, 1, None))
         with tempfile.TemporaryDirectory() as d:
             rec = MatchRecorder(Path(d) / "m.jsonl")
             self.assertIs(rec.round("m1", "vod", START, after, spent)["replays"], True)
             self.assertIs(rec.round("m2", "vod", START, misread, spent)["replays"], False)
             self.assertIsNone(rec.round("m3", "vod", START, after, ((None,) * 4, (None, None, 1, None)))["replays"])
+
+    def test_confusable_digit_corrected_when_one_swap_replays(self):
+        # A starting "12" read "17" (seen on video): only 7->2 replays the round.
+        after = resolve(START, Move(0, 0), Move(3, 5))                   # they win: life stays 12
+        misread = replace(after, players=(after.players[0], replace(after.players[1], life=17)))
+        spent = ((0, None, None, None), (None, None, None, 5))
+        with tempfile.TemporaryDirectory() as d:
+            rec = MatchRecorder(Path(d) / "m.jsonl")
+            entry = rec.round("m1", "vod", START, misread, spent)
+            clean = rec.round("m2", "vod", START, after, spent)
+        self.assertEqual(entry["after"][1]["life"], 12)
+        self.assertEqual(entry["corrected"], {"field": "after[1].life", "read": 17, "used": 12})
+        self.assertIs(entry["replays"], True)
+        self.assertNotIn("corrected", clean)
 
     def test_unknown_fury_when_life_does_not_pin_it(self):
         # The loser's Fury never shows in life/pillz beyond its cost, so the
