@@ -106,9 +106,10 @@ def _confusions(value):
 
 
 def correct_misread(before: State, after: State, ours: Move, theirs: Move):
-    """(before, after, ours, theirs, note) with the one confusable-digit swap in
-    one read value that lets the engine replay the round, when exactly one
-    swap does; else None."""
+    """(before, after, ours, theirs, note) with the one change to one read value
+    that lets the engine replay the round, when exactly one does; else None.
+    Changes tried: a confusable-digit swap, and a bet added back to pillz read
+    after it was taken."""
     found = []
     for which, state in (("before", before), ("after", after)):
         for side in (0, 1):
@@ -126,6 +127,20 @@ def correct_misread(before: State, after: State, ours: Move, theirs: Move):
                         found.append((b, a, ours, theirs,
                                       {"field": f"{which}[{side}].{stat}", "read": read, "used": value}))
     for side, move in ((0, ours), (1, theirs)):
+        # A "before" board read once the bet had already left the counter:
+        # the bet then exceeds the pillz read. Add it back (with Fury's 3).
+        read = before.players[side].pillz
+        if move.pillz > read:
+            for value in (read + move.pillz, read + move.pillz + 3):
+                players = list(before.players)
+                players[side] = replace(players[side], pillz=value)
+                try:
+                    changed = replace(before, players=tuple(players))
+                except ValueError:
+                    continue
+                if fury_fits(changed, ours, theirs, after):
+                    found.append((changed, after, ours, theirs,
+                                  {"field": f"before[{side}].pillz", "read": read, "used": value}))
         for value in _confusions(move.pillz):
             o, t = (Move(ours.card, value), theirs) if side == 0 else (ours, Move(theirs.card, value))
             if fury_fits(before, o, t, after):
@@ -172,7 +187,7 @@ class MatchRecorder:
             # Whether the engine reproduces what was read: False flags a likely
             # misread (or a rule gap), None a round the engine can't resolve.
             replays = None if fits is None else bool(fits)
-            if replays is False:
+            if replays is not True:
                 fix = correct_misread(before, after, Move(ours_i, ours_p), Move(theirs_i, theirs_p))
                 if fix is not None:
                     before, after, ours_m, theirs_m, corrected = fix
@@ -192,7 +207,8 @@ class MatchRecorder:
             "replays": replays,
         }
         if corrected is not None:
-            # One read digit swapped (1/7, 2/7, 3/8): the only swap the engine replays.
+            # One read value changed (a 1/7, 2/7, 3/8 digit swap or a bet added
+            # back): the only such change the engine replays.
             entry["corrected"] = corrected
         if day_inferred:
             # Clock not read; the only one of Day/Night that fits the result.

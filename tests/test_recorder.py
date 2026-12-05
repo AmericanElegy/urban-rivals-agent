@@ -98,6 +98,14 @@ class RecorderTests(unittest.TestCase):
         self.assertIs(entry["replays"], True)
         self.assertNotIn("corrected", clean)
 
+    def test_bet_added_back_when_before_was_read_after_it(self):
+        after = resolve(START, Move(0, 7), Move(2, 1))
+        early = replace(START, players=(replace(START.players[0], pillz=5), START.players[1]))   # 12 - 7
+        with tempfile.TemporaryDirectory() as d:
+            entry = MatchRecorder(Path(d) / "m.jsonl").round("m1", "vod", early, after, ((7, None, None, None), (None, None, 1, None)))
+        self.assertEqual(entry["before"][0]["pillz"], 12)
+        self.assertEqual(entry["corrected"], {"field": "before[0].pillz", "read": 5, "used": 12})
+
     def test_unknown_fury_when_life_does_not_pin_it(self):
         # The loser's Fury never shows in life/pillz beyond its cost, so the
         # cost alone identifies it; without a pillz read nothing is inferred.
