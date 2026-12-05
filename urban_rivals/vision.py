@@ -1018,8 +1018,15 @@ class CanvasReader:
                 elif covered:
                     c=Card(name=f"Played-{side}-{i+1}",power=1,damage=1,stars=1,clan="Unknown")
                 elif self.initial_hand is not None and not text.strip():
-                    # Card is mid-animation/flipping; wait for a clean board frame.
-                    return None
+                    if allow_mid_match and previous is not None:
+                        # Recordings: the dealt card-back flies over a title
+                        # while the last board is up (part 68); the hand is
+                        # fixed, and the overlays and the engine still check
+                        # the transition.
+                        c=self.initial_hand[side][i]
+                    else:
+                        # Card is mid-animation/flipping; wait for a clean board frame.
+                        return None
                 elif self.initial_hand is not None and not allow_mid_match:
                     raise RecognitionError("Hand/order changed; start a fresh session for each match")
                 elif allow_mid_match and played is not None:

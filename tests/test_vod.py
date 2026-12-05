@@ -11,7 +11,9 @@ full-screen World frame from part 32. modern_bar_hud_r2.jpg is from part 55
 (banner at the top, life/pillz bars). modern_poisoned_hud.jpg is a part 60
 frame whose opponent heart is green (poisoned), middle blacked out;
 modern_poison_badge_hud.jpg adds the green POISON badge (top right).
-french_hud.jpg is a 1920x1080 frame of the French client (thegrindguyyy), middle
+modern_r3_before_cover.png and modern_r4_covered_banner.png are part 68 frames
+(734 s, 757.8 s): round 3, then round 4 with a dealt card-back over the banner
+and a title. french_hud.jpg is a 1920x1080 frame of the French client (thegrindguyyy), middle
 blacked out. Not video files.
 """
 import json
@@ -151,6 +153,31 @@ class ModernFrameTests(unittest.TestCase):
         self.assertEqual((ours.life, ours.pillz, theirs.life, theirs.pillz), (14, 6, 9, 8))
         self.assertEqual([c.name for c in ours.hand], ["Brainda", "Dr Sheleto", "Igniss", "Klawz"])
         self.assertEqual(board.state.round, 2)
+
+    def test_round_four_board_under_a_flying_card_back(self):
+        """Part 68: the card-back flies over "ROUND 4/4" and one title while
+        the last board is up; the round follows the accepted round-3 board
+        and the fixed hand gives the covered card."""
+        from urban_rivals.vod import ModernReader, crop_canvas, locate_canvas
+        reader = ModernReader()
+        frame = load("modern_r3_before_cover.png")
+        geometry = locate_canvas(frame, reader.ocr)
+        reader.frame = frame
+        image = crop_canvas(frame, geometry)
+        reader.calibrate(image)
+        first = reader.board(image, allow_mid_match=True)
+        self.assertEqual(first.state.round, 3)
+        frame = load("modern_r4_covered_banner.png")
+        reader.frame = frame
+        image = crop_canvas(frame, geometry)
+        self.assertNotIn("ROUND", reader.banner(image).upper())
+        board = reader.board(image, first.state, allow_mid_match=True)
+        self.assertEqual(board.state.round, 4)
+        self.assertEqual([(p.life, p.pillz) for p in board.state.players], [(9, 2), (15, 2)])
+        self.assertEqual([c.name for c in board.state.players[0].hand],
+                         [c.name for c in first.state.players[0].hand])
+        # Live play waits for a clean frame instead.
+        self.assertIsNone(reader.board(image, first.state))
 
     def test_hud_at_window_edges_is_read_from_the_frame(self):
         from urban_rivals.vod import ModernReader, frame_hud_boxes
