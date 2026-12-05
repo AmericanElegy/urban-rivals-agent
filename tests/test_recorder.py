@@ -59,6 +59,20 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual([p["last_won"] for p in entry["before"]], [False, True])
         self.assertEqual([p.get("last_won") for p in entry["after"]], [after.players[0].last_won, after.players[1].last_won])
 
+    def test_day_inferred_only_when_one_of_day_or_night_fits(self):
+        # Clock not read (older client): a Day card's result pins it down.
+        sun = Card("S", 4, 3, 3, "X", parse_effect("Day: Power +5"), ())
+        start = State((Player((sun,) + OURS[1:], 12, 12), Player(THEIRS, 12, 12)), leader=0)
+        spent = ((2, None, None, None), (3, None, None, None))
+        with tempfile.TemporaryDirectory() as d:
+            rec = MatchRecorder(Path(d) / "m.jsonl")
+            day = rec.round("m1", "vod", start, resolve(replace(start, day=True), Move(0, 2), Move(0, 3)), spent)
+            night = rec.round("m2", "vod", start, resolve(replace(start, day=False), Move(0, 2), Move(0, 3)), spent)
+            plain = rec.round("m3", "vod", START, resolve(START, Move(0, 3), Move(2, 1)), ((3, None, None, None), (None, None, 1, None)))
+        self.assertEqual((day["day"], day["day_inferred"]), (True, True))     # 9*3=27 beats 6*4=24
+        self.assertEqual((night["day"], night["day_inferred"]), (False, True))  # 4*3=12 loses
+        self.assertNotIn("day_inferred", plain)
+
     def test_unknown_fury_when_life_does_not_pin_it(self):
         # The loser's Fury never shows in life/pillz beyond its cost, so the
         # cost alone identifies it; without a pillz read nothing is inferred.

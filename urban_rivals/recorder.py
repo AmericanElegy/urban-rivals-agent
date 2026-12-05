@@ -13,7 +13,7 @@ import json
 import time
 from pathlib import Path
 
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from .engine import Move, Persistent, State, resolve
 
@@ -64,6 +64,26 @@ def infer_fury(before: State, ours: Move, theirs: Move, after: State):
     return ours_f, theirs_f
 
 
+def infer_day(before: State, ours: Move, theirs: Move, after: State):
+    """Day (True) or Night (False) when the clock wasn't read and exactly one
+    of them explains the new life/pillz (some Day/Night effect played); else None."""
+    if before.day is not None:
+        return before.day
+    target = (tuple(p.life for p in after.players), tuple(p.pillz for p in after.players))
+    fits = set()
+    for day in (True, False):
+        state = replace(before, day=day)
+        for f0 in (False, True):
+            for f1 in (False, True):
+                try:
+                    s = resolve(state, Move(ours.card, ours.pillz, f0), Move(theirs.card, theirs.pillz, f1))
+                except ValueError:
+                    continue
+                if (tuple(p.life for p in s.players), tuple(p.pillz for p in s.players)) == target:
+                    fits.add(day)
+    return fits.pop() if len(fits) == 1 else None
+
+
 class MatchRecorder:
     def __init__(self, path: str | Path):
         self.path = Path(path)
@@ -88,7 +108,16 @@ class MatchRecorder:
         ours_i, theirs_i = (next(iter(s)) for s in new)
         ours_p, theirs_p = spent[0][ours_i], spent[1][theirs_i]
         fury = (None, None)
+        day_inferred = False
         if ours_p is not None and theirs_p is not None:
+            if before.day is None:
+                try:
+                    resolve(before, Move(ours_i, ours_p), Move(theirs_i, theirs_p))
+                except ValueError as e:
+                    # Only when the unread clock is what stops the replay.
+                    day = infer_day(before, Move(ours_i, ours_p), Move(theirs_i, theirs_p), after)                         if "Day/Night" in str(e) else None
+                    if day is not None:
+                        before, day_inferred = replace(before, day=day), True
             fury = infer_fury(before, Move(ours_i, ours_p), Move(theirs_i, theirs_p), after)
         won = after.players[0].last_won
         entry = {
@@ -100,6 +129,9 @@ class MatchRecorder:
             "played": [ours_i, theirs_i], "pillz": [ours_p, theirs_p], "fury": list(fury),
             "winner": None if won is None else (0 if won else 1),
         }
+        if day_inferred:
+            # Clock not read; the only one of Day/Night that fits the result.
+            entry["day_inferred"] = True
         if final:
             entry["final"] = True
         if filled:
