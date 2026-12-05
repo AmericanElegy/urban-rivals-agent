@@ -64,11 +64,17 @@ class CancelScalingTests(unittest.TestCase):
         b=card("b",ability="Equalizer: -1 Opp. Damage, Min 1")
         self.assertEqual(duel(a,b).players[1].life,28)
 
-    def test_uncertain_cross_source_stop_cycle_rejected(self):
-        a=card("a",bonus="Stop Opp. Ability")
-        b=card("b",ability="Stop Opp. Bonus")
-        with self.assertRaisesRegex(ValueError,"precedence"):
-            duel(a,b)
+    def test_ability_stop_bonus_beats_bonus_stop_ability(self):
+        # Seen on video (Lehane vs Gertjan, Burdock vs Dr Sheleto): the bonus
+        # "Stop Opp. Ability" is crossed out; the ability "Stop Opp. Bonus" stays.
+        a=Card("a",7,4,3,"a",(),parse_effect("Stop Opp. Ability")+parse_effect("Power +3"))
+        b=card("b",power=8,ability="Stop Opp. Bonus")
+        self.assertTrue(duel(a,b).players[1].last_won)  # a's bonus gone: 7 < 8
+
+    def test_ability_stop_bonus_cancelled_by_ability_stop_ability_first(self):
+        a=Card("a",7,4,3,"a",parse_effect("Stop Opp. Ability"),parse_effect("Power +3"))
+        b=card("b",power=8,ability="Stop Opp. Bonus")
+        self.assertTrue(duel(a,b).players[0].last_won)  # b's Stop Bonus never acts: 10 > 8
 
     def test_recursive_copy_remains_rejected(self):
         with self.assertRaises(ValueError):

@@ -729,24 +729,25 @@ def resolve(state: State, first: Move, second: Move, detail: dict | None = None)
         bon.append(scaled(bonus))
     # Retain source identity while resolving stops. Protection: Ability is
     # normally a bonus (Skeelz); Protection: Bonus is normally an ability.
-    # Each works only while its own source remains active. Opposing cross-source
-    # cycles still need an observed precedence rule and remain fail-closed.
+    # Each works only while its own source remains active.
     # "Stop:" effects wait for the owner's ability to be cancelled.
     pre = [tuple(e for e in abil[i] if "stop" not in e.gates) for i in range(2)]
-    for side in range(2):
-        if (any(e.stat=="stop_ability" for e in bon[side])
-                and any(e.stat=="stop_bonus" for e in pre[1-side])):
-            raise ValueError("Cross-source Stop Ability/Bonus precedence is not yet verified")
     stop_bonus_raw=[any(e.stat=="stop_bonus" for e in pre[1-i]+bon[1-i]) for i in range(2)]
     ability_protected=[any(e.stat=="protect_ability" for e in bon[i])
                        and not stop_bonus_raw[i] for i in range(2)]
-    # Bonus against bonus: a Stop Opp. Bonus cancels an opposing bonus's Stop
-    # Opp. Ability before it acts (seen on video: Bapho Ld's bonus marks
-    # Chelonite "STOPPED!" and Bapho's own ability still applies).
-    bonus_stopped_by_bonus=[any(e.stat=="stop_bonus" for e in bon[1-i])
-                            and not any(e.stat=="protect_bonus" for e in pre[i]) for i in range(2)]
+    # A Stop Opp. Bonus (from an ability or a bonus) cancels an opposing
+    # bonus's Stop Opp. Ability before it acts. Seen on video: Bapho Ld's bonus
+    # marks Chelonite "STOPPED!" and Bapho's ability still applies; Lehane's
+    # and Burdock's ability crosses out Gertjan's and Dr Sheleto's bonus.
+    # (An ability's Stop Bonus only counts when an opposing ability's Stop
+    # Ability doesn't cancel it first.)
+    def has(row, stat): return any(e.stat == stat for e in row)
+    bonus_stopped_early=[(has(bon[1-i], "stop_bonus")
+                          or (has(pre[1-i], "stop_bonus")
+                              and not (has(pre[i], "stop_ability") and not ability_protected[1-i])))
+                         and not has(pre[i], "protect_bonus") for i in range(2)]
     blocked = [(any(e.stat == "stop_ability" for e in pre[1-i])
-                or (any(e.stat == "stop_ability" for e in bon[1-i]) and not bonus_stopped_by_bonus[1-i]))
+                or (any(e.stat == "stop_ability" for e in bon[1-i]) and not bonus_stopped_early[1-i]))
                and not ability_protected[i] for i in range(2)]
     abilities=[tuple(e for e in abil[i] if "stop" in e.gates) if blocked[i] else pre[i]
                for i in range(2)]
