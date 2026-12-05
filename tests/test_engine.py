@@ -30,6 +30,14 @@ class EngineTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             resolve(s, Move(0, 1, True), Move(0, 0))
 
+    def test_fury_damage_is_added_after_the_minimum(self):
+        # Seen twice on video (Travis Ld vs Kaminsky's -3 Opp Damage, Min 2:
+        # 9 -> 5 life): the modifier and its minimum do not reduce Fury's +2.
+        b = Card("B", 1, 1, 2, "B", ability=parse_effect("-3 Opp Damage, Min 2"))
+        s = state(a=Card("A", 8, 2, 2, "A"), b=b, pillz=12)
+        self.assertEqual(resolve(s, Move(0, 1, True), Move(0, 0)).players[1].life, 10)
+        self.assertEqual(resolve(s, Move(0, 1), Move(0, 0)).players[1].life, 12)
+
     def test_attack_above_byte_limit(self):
         s = state(a=Card("A", 30, 4, 3, "A"), pillz=12)
         self.assertEqual(resolve(s, Move(0, 12), Move(0, 12)).players[1].life, 10)

@@ -624,8 +624,16 @@ def _card_effects(state, side, card_index):
     return card, mine, ability, bonus
 
 
-def resolve(state: State, first: Move, second: Move) -> State:
-    """Resolve indexed side-0 and side-1 moves, independent of leader order."""
+# Fury's +2 Damage: added before the damage modifiers (False) or after them
+# and their minimums (True). Decided from recorded rounds; see VOD-HANDOFF.
+FURY_AFTER_MODIFIERS = True
+
+
+def resolve(state: State, first: Move, second: Move, detail: dict | None = None) -> State:
+    """Resolve indexed side-0 and side-1 moves, independent of leader order.
+
+    `detail`, if given, receives the round's "attack" totals (as the clash
+    screen shows them)."""
     moves = (first, second)
     for side, move in enumerate(moves):
         if not is_legal(state, side, move):
@@ -795,6 +803,8 @@ def resolve(state: State, first: Move, second: Move) -> State:
         bases[name] = base
     power = [max(0, stat(i, "power", bases["power"][i])) for i in range(2)]
     attack = [max(0, stat(i, "attack", power[i] * (m.pillz + 1))) for i, m in enumerate(moves)]
+    if detail is not None:
+        detail["attack"] = tuple(attack)
     tune_out = any(e.stat == "tune_out" for row in active for e in row)
     contest = [m.pillz + 1 for m in moves] if tune_out else attack
     ties = [any(e.stat == "tie_break" for c in p.hand for e in c.ability) for p in state.players]
@@ -811,7 +821,10 @@ def resolve(state: State, first: Move, second: Move) -> State:
               for i, row in enumerate(active)]
     life = [p.life for p in state.players]
     pillz = [p.pillz - m.pillz - 3 * m.fury for p, m in zip(state.players, moves)]
-    damage = max(0, stat(winner, "damage", bases["damage"][winner] + 2 * moves[winner].fury))
+    if FURY_AFTER_MODIFIERS:
+        damage = max(0, stat(winner, "damage", bases["damage"][winner])) + 2 * moves[winner].fury
+    else:
+        damage = max(0, stat(winner, "damage", bases["damage"][winner] + 2 * moves[winner].fury))
     loser = 1 - winner
     life[loser] = max(0, life[loser] - damage)
     def triggered(owner, e):
