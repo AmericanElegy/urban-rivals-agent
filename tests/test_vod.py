@@ -469,6 +469,31 @@ class ScannerTests(unittest.TestCase):
         rows = self.run_script([first] * 2 + [Board(bad, 0, 60, spent)] + [None] * 12 + [last] * 2)
         self.assertNotIn(True, [r.get("single_read") for r in rows])
 
+    def test_result_lives_tried_on_the_next_frames(self):
+        # The player rows slide in after the title (part 68 at 3754 s).
+        after = resolve(START, Move(0, 3), Move(2, 4))
+        first = Board(START, None, 60, ((None,) * 4, (None,) * 4))
+        second = Board(after, 0, 60, ((3, None, None, None), (None, None, 4, None)))
+        seen = []
+        original = VodScanner._final_round
+        for lives, expected in (([None, None, (9, 0)], [(9, 0)]), ([None] * 12, [None])):
+            class Reader(FakeReader):
+                queue = list(lives)
+                def result_lives(self):
+                    return self.queue.pop(0) if self.queue else None
+            with tempfile.TemporaryDirectory() as d:
+                out = Path(d) / "matches.jsonl"
+                scanner = VodScanner(Reader([first, first, second, second] + ["victory"] * 12),
+                                     TaggedRecorder(MatchRecorder(out), "stream.mkv"))
+                scanner.panel = (0, 0, 64, 36)
+                scanner._final_round = lambda result, end=None: seen.append(end)
+                for i in range(16):
+                    scanner.frame(np.zeros((36, 64, 3), np.uint8), 10.0 + i * .5)
+                    scanner.reader.next_frame()
+                rows = [json.loads(l) for l in out.read_text().splitlines()]
+            self.assertEqual(seen[-1:], expected)
+            self.assertEqual(rows[-1]["type"], "result")
+
     def test_board_read_twice_just_before_the_result_counts(self):
         after = resolve(START, Move(0, 3), Move(2, 4))
         first = Board(START, None, 60, ((None,) * 4, (None,) * 4))
@@ -522,12 +547,12 @@ class ScannerTests(unittest.TestCase):
         rows = self.run_script([first, first, second, None])
         self.assertEqual(rows, [])
 
-    def final_rows(self, state, attack, lives, result):
+    def final_rows(self, state, attack, lives, result, end=None):
         with tempfile.TemporaryDirectory() as d:
             out = Path(d) / "matches.jsonl"
             scanner = VodScanner(FakeReader([]), TaggedRecorder(MatchRecorder(out), "stream.mkv"))
             scanner.state, scanner.attack, scanner.lives = state, list(attack), set(lives)
-            scanner._final_round(result)
+            scanner._final_round(result, end)
             return [json.loads(l) for l in out.read_text().splitlines()] if out.exists() else []
 
     def test_last_round_rebuilt_from_clash_attacks_and_life(self):
@@ -588,6 +613,40 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual(self.final_rows(state, (10, 8), {(14, 0)}, "victory"), [])
         # Both totals are needed to tell the cards apart.
         self.assertEqual(self.final_rows(state, (10, None), {(14, 2)}, "victory"), [])
+
+    def test_round_before_a_forfeit_rebuilt_from_the_result_screen_lives(self):
+        # Part 68 at 3752 s: round 3 is fought (7 vs 5), then the streamer
+        # forfeits; the result screen shows the lives after it.
+        state = State((Player(OURS, 14, 12, used=(0, 1)), Player(THEIRS, 9, 1, used=(0, 1))),
+                      leader=0, round=3, day=True)
+        rows = self.final_rows(state, (10, 8), {(14, 9)}, "defeat", end=(14, 4))
+        self.assertEqual((rows[0]["round"], rows[0]["played"], rows[0]["pillz"], rows[0]["fury"]),
+                         (3, [3, 3], [1, 0], [False, False]))
+        self.assertEqual([a["life"] for a in rows[0]["after"]], [14, 4])
+        # Lives as on the board: forfeited before the clash, nothing played.
+        self.assertEqual(self.final_rows(state, (10, 8), {(14, 9)}, "defeat", end=(14, 9)), [])
+        # Lives no fit explains: nothing.
+        self.assertEqual(self.final_rows(state, (10, 8), {(14, 9)}, "defeat", end=(14, 5)), [])
+
+    def test_result_screen_lives_beside_the_hearts(self):
+        from urban_rivals import vod
+        frame = np.zeros((720, 1036, 3), np.uint8)
+        frame[222:236, 964:976] = (0, 0, 220)      # our heart (BGR red)
+        frame[388:400, 710:722] = (0, 0, 220)      # theirs
+        frame[108:140, 74:100] = (0, 0, 220)       # a big red "DEFEAT" letter
+        class OCR:
+            def tokens(self, image, box, minimum):
+                return [("6", 0, .99)] if box[1] < .4 else [("D", 0, .9)]
+        reader = vod.ModernReader.__new__(vod.ModernReader)
+        reader.frame, reader.ocr = frame, OCR()
+        self.assertEqual(reader.result_lives(), (6, 0))
+        # A red avatar (part 55) has no number beside it and is ignored.
+        frame[466:482, 106:124] = (0, 0, 220)
+        OCR.tokens = lambda self, image, box, minimum: (
+            [("6", 0, .99)] if box[1] < .4 else [("D", 0, .9)] if box[0] > .5 else [])
+        self.assertEqual(reader.result_lives(), (6, 0))
+        frame[388:400, 710:722] = 0                 # one heart: no reading
+        self.assertIsNone(reader.result_lives())
 
     def test_clash_attack_kept_once_read_twice(self):
         class Reader(FakeReader):

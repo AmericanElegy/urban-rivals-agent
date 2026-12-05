@@ -211,6 +211,44 @@ class ClashTotals:
         return tuple(out) if any(v is not None for v in out) else None
 
 
+    def result_lives(self):
+        """(ours, theirs) life on the match-end screen, else None.
+
+        Each player's row shows its life as one stylised digit (or two) just
+        left of a small red heart: ours in the upper row, theirs in the lower
+        one. The winner's "0" can read as "D"/"O" in that font."""
+        if self.frame is None:
+            return None
+        import cv2
+        import numpy as np
+        from PIL import Image
+        frame = self.frame
+        H, W = frame.shape[:2]
+        b, g, r = (frame[..., i].astype(int) for i in range(3))
+        red = ((r > 170) & (g < 70) & (b < 80)).astype(np.uint8)
+        red[:int(.15 * H)] = 0
+        red[int(.75 * H):] = 0
+        n, _, stats, _ = cv2.connectedComponentsWithStats(red)
+        # Hearts are small and filled; the red "DEFEAT" letters are twice as tall.
+        hearts = sorted(((x, y, w, h) for x, y, w, h, area in stats[1:]
+                         if .012 * H <= h <= .03 * H and .7 <= w / h <= 1.5 and area > .4 * w * h),
+                        key=lambda heart: heart[1])
+        if not 2 <= len(hearts) <= 6:
+            return None
+        image = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+        read = []      # (y, life) for each red shape with one number beside it
+        for x, y, w, h in hearts:
+            box = ((x - 3.2 * h) / W, (y - .6 * h) / H, (x - .2 * h) / W, (y + 1.6 * h) / H)
+            tokens = [t.strip().upper() for t, _, _ in self.ocr.tokens(image, box, .5)]
+            if len(tokens) != 1:
+                continue      # a red avatar or icon, not a heart
+            token = "0" if tokens[0] in ("D", "O") else tokens[0]
+            if token.isdigit() and int(token) <= 99:
+                read.append((y, int(token)))
+        if len(read) != 2 or read[1][0] - read[0][0] < .1 * H:
+            return None
+        return read[0][1], read[1][1]
+
 class WorldReader(ClashTotals, CanvasReader):
     """CanvasReader for the older web client's HUD (boxes on the 1318x744 panel)."""
     # Measured as fractions of the unwarped panel, then mapped like the pixels.
@@ -1027,6 +1065,7 @@ class ModernReader(ClashTotals, CanvasReader):
                 return word
         return None
 
+
 class WorldLayout:
     """Older web client: bordered panel, warped onto the reference canvas.
     full_screen: the client fills the frame (no border to find)."""
@@ -1102,6 +1141,7 @@ class VodScanner:
     min_gap: float = .45              # seconds between the two matching reads
     rebuild_final: bool = True        # _final_round, from the clash screen's attack totals
     keep_candidate: float = 4.0       # a failed read in between does not drop a reading this young
+    end_lives_wait: float = 3.0       # seconds to keep trying the result screen's lives
     layout: object = None             # WorldLayout (default) or ModernLayout
     panel: object = None              # geometry from detect_client, if known
 
@@ -1111,6 +1151,7 @@ class VodScanner:
         self.misses = 0
         self.state = None
         self.candidate = None
+        self.pending = None        # (result, deadline) while the end lives are unread
         self.match_id = uuid.uuid4().hex
         self.finished = False
         self.rounds = 0
@@ -1170,7 +1211,7 @@ class VodScanner:
                 self.attack[side] = values[side]
         self._attack_seen = tuple(values)
 
-    def _final_round(self, result: str) -> None:
+    def _final_round(self, result: str, end=None) -> None:
         """Record the match's last round from the board before it, the attack
         totals on its clash screen and the life the HUD showed after it: only
         if exactly one choice of cards and bids reproduces all of them, and
@@ -1181,6 +1222,11 @@ class VodScanner:
         shown the board's own lives during the round (a missed board would
         leave a stale state, whose lives the HUD no longer shows).
 
+        end: (ours, theirs) life on the result screen, when read. The round
+        must then end on exactly those lives, and may end without a knock-out
+        (a forfeit after the clash); lives unchanged since the board mean no
+        round was played (a forfeit before it).
+
         (An earlier version used the HUD pillz after the bids, which can be
         read before the bids are placed; the attack totals cannot.)"""
         from .engine import Move, resolve
@@ -1188,10 +1234,10 @@ class VodScanner:
         if not self.rebuild_final or state is None or result not in ("victory", "defeat"):
             return
         last = self._last_round()
-        if self.attack[0] is None or not self.lives:
+        board_lives = tuple(p.life for p in state.players)
+        if self.attack[0] is None or (end is None and not self.lives) or end == board_lives:
             return
-        if not last and (self.attack[1] is None
-                         or tuple(p.life for p in state.players) not in self.lives):
+        if not last and ((self.attack[1] is None and end is None) or board_lives not in self.lives):
             return
         options = []
         for p in state.players:
@@ -1208,6 +1254,13 @@ class VodScanner:
                 if any(self.attack[i] is not None and detail["attack"][i] != self.attack[i] for i in range(2)):
                     continue
                 us, them = after.players[0].life, after.players[1].life
+                if end is not None:
+                    if (us, them) != tuple(end):
+                        continue
+                    if after.terminal and (us == them or (us > them) != (result == "victory")):
+                        continue
+                    fits.append((ours, theirs, after))
+                    continue
                 if not after.terminal or us == them or (us > them) != (result == "victory"):
                     continue
                 winner = 0 if us > them else 1
@@ -1351,12 +1404,25 @@ class VodScanner:
             self.seen_once = self.candidate
 
     def _new_match(self):
+        self.pending = None
         self._round_reads()
         self.state = None
         self.candidate = self.seen_once = None
         self.reader.initial_hand = None
         self.match_id = uuid.uuid4().hex
         self.finished = False
+
+    def _end_lives(self):
+        read = getattr(self.reader, "result_lives", None)
+        return read() if read is not None else None
+
+    def _close(self, result, lives) -> None:
+        """Record the match's last round (if it can be rebuilt) and its result."""
+        self._final_round(result, lives)
+        self.recorder.finish(self.match_id, self.mode, result)
+        self.finished = True
+        self.state = None
+        self.reader.initial_hand = None
 
     def frame(self, frame, t: float) -> None:
         if self.panel is None or self.misses >= self.redetect_after:
@@ -1371,6 +1437,14 @@ class VodScanner:
         if hasattr(self.reader, "frame"):
             self.reader.frame = frame
         self.recorder.t = t
+        if self.pending is not None:
+            result, deadline = self.pending
+            lives = self._end_lives()
+            if lives is None and t < deadline:
+                return
+            self.pending = None
+            self._close(result, lives)
+            return
         if self.state is not None and not self.finished:
             shown = re.search(r"ROUND\s*(\d)", self.reader.banner(image), re.I)
             if shown and int(shown[1]) == self.state.round:
@@ -1391,9 +1465,14 @@ class VodScanner:
                 self.candidate = None
             self.misses += 1
             self.dense = self._want_dense(image)
-            if self.state is not None and not self.finished and not self.reader.banner(image):
-                self._note_hud(image, t)
-                self._note_attack(t)
+            if self.state is not None and not self.finished:
+                banner = self.reader.banner(image)
+                if not banner:
+                    self._note_hud(image, t)
+                # The clash screen shows "VS", "PERFECT", "KILLSHOT"... where
+                # the banner is read: only a round banner rules it out.
+                if not re.search(r"ROUND|TURN", banner, re.I):
+                    self._note_attack(t)
             # The result screen stays up for seconds: check it every 2 s.
             if (not self.dense and not self.reader.banner(image)
                     and t - self._result_checked >= 2.0):
@@ -1403,9 +1482,12 @@ class VodScanner:
                     self.misses = 0
                     if self.state is not None and not self.finished:
                         self._last_candidate()
-                        self._final_round(result)
-                        self.recorder.finish(self.match_id, self.mode, result)
-                        self.finished = True
+                        lives = self._end_lives()
+                        if lives is None and hasattr(self.reader, "result_lives"):
+                            # The player rows slide in: try the next frames.
+                            self.pending = (result, t + self.end_lives_wait)
+                            return
+                        self._close(result, lives)
                     self.state = None
                     self.reader.initial_hand = None
             return
