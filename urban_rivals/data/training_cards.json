@@ -21736,7 +21736,7 @@
       "damage": 3,
       "stars": 2,
       "clan": "Oculus",
-      "ability": "Infiltrates(Junkz|Nightmare|Paradox|Ulu Watu): Defeat: Heal 1, Max 14",
+      "ability": "Infiltrates(Junkz|Nightmare|Paradox|Ulu Watu): Defeat: Regen 1, Max 12",
       "bonus": "Infiltrated"
     },
     {

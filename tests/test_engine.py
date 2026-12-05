@@ -38,6 +38,16 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(resolve(s, Move(0, 1, True), Move(0, 0)).players[1].life, 10)
         self.assertEqual(resolve(s, Move(0, 1), Move(0, 0)).players[1].life, 12)
 
+    def test_defeat_regen_applies_in_the_same_round(self):
+        # Dark Kalaa on video: "Defeat: Regen 1, Max 12" shows -3 then +1
+        # right away (14 -> 11 -> 12), and adds nothing at or above its Max.
+        c = Card("A", 2, 3, 2, "A", ability=parse_effect("Defeat: Regen 1, Max 12"))
+        s = state(a=c, b=Card("B", 6, 3, 2, "B"))
+        after = resolve(s, Move(0, 0), Move(0, 0))
+        self.assertEqual(after.players[0].life, 12)
+        s = state(a=c, b=Card("B", 6, 2, 2, "B"))
+        self.assertEqual(resolve(s, Move(0, 0), Move(0, 0)).players[0].life, 12)
+
     def test_attack_above_byte_limit(self):
         s = state(a=Card("A", 30, 4, 3, "A"), pillz=12)
         self.assertEqual(resolve(s, Move(0, 12), Move(0, 12)).players[1].life, 10)
