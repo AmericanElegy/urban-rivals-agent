@@ -13,7 +13,9 @@ import json
 import time
 from pathlib import Path
 
-from .engine import Move, State, resolve
+from dataclasses import asdict
+
+from .engine import Move, Persistent, State, resolve
 
 
 def _card(c):
@@ -21,7 +23,22 @@ def _card(c):
 
 
 def _resources(state: State):
-    return [{"life": p.life, "pillz": p.pillz} for p in state.players]
+    """Life and pillz per player, plus running effects (Poison, Heal, Dope...)
+    when any are active: the board does not show them, but the next round's
+    life/pillz depend on them."""
+    out = []
+    for p in state.players:
+        entry = {"life": p.life, "pillz": p.pillz}
+        if p.effects:
+            entry["effects"] = [asdict(e) for e in p.effects]
+        out.append(entry)
+    return out
+
+
+def row_effects(resources: dict) -> tuple:
+    """The running effects of one player's "before"/"after" entry (empty for
+    rows recorded before effects were kept)."""
+    return tuple(Persistent(**e) for e in resources.get("effects", ()))
 
 
 def infer_fury(before: State, ours: Move, theirs: Move, after: State):

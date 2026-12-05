@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from urban_rivals.engine import Card, Move, Player, State, parse_effect, resolve
-from urban_rivals.recorder import MatchRecorder, infer_fury, load_rounds
+from urban_rivals.recorder import MatchRecorder, infer_fury, load_rounds, row_effects
 from urban_rivals.vision import Board, VisionSession
 
 
@@ -33,6 +33,20 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual(entry["winner"], 0)                       # 7*4=28 beats 5*5=25
         self.assertEqual(len(rows), 1)
         self.assertEqual(json.loads(lines[-1])["result"], "victory")
+
+    def test_running_poison_is_kept_in_the_row(self):
+        # The board never shows a running Poison; the row must keep it so the
+        # next round can be replayed.
+        poisoner = Card("P", 8, 2, 3, "X", parse_effect("Poison 2, Min 3"), ())
+        start = State((Player((poisoner,) + OURS[1:], 12, 12), Player(THEIRS, 12, 12)), leader=0, day=True)
+        after = resolve(start, Move(0, 5), Move(0, 0))
+        self.assertTrue(after.players[1].effects)
+        with tempfile.TemporaryDirectory() as d:
+            entry = MatchRecorder(Path(d) / "m.jsonl").round("m1", "efc", start, after, ((5, None, None, None), (0, None, None, None)))
+            row = json.loads((Path(d) / "m.jsonl").read_text().splitlines()[0])
+        self.assertNotIn("effects", entry["before"][1])
+        self.assertEqual(row_effects(row["after"][1]), after.players[1].effects)
+        self.assertEqual(row_effects(row["after"][0]), ())
 
     def test_unknown_fury_when_life_does_not_pin_it(self):
         # The loser's Fury never shows in life/pillz beyond its cost, so the
