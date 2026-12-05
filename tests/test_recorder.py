@@ -1,3 +1,4 @@
+from dataclasses import replace
 import json
 import tempfile
 import unittest
@@ -47,6 +48,16 @@ class RecorderTests(unittest.TestCase):
         self.assertNotIn("effects", entry["before"][1])
         self.assertEqual(row_effects(row["after"][1]), after.players[1].effects)
         self.assertEqual(row_effects(row["after"][0]), ())
+
+    def test_previous_round_winner_is_kept_in_the_row(self):
+        # Revenge/Confidence depend on the previous round, which the board doesn't show.
+        start = replace(START, players=(replace(START.players[0], last_won=False),
+                                        replace(START.players[1], last_won=True)))
+        after = resolve(start, Move(0, 3), Move(2, 1))
+        with tempfile.TemporaryDirectory() as d:
+            entry = MatchRecorder(Path(d) / "m.jsonl").round("m1", "efc", start, after, ((3, None, None, None), (1, None, None, None)))
+        self.assertEqual([p["last_won"] for p in entry["before"]], [False, True])
+        self.assertEqual([p.get("last_won") for p in entry["after"]], [after.players[0].last_won, after.players[1].last_won])
 
     def test_unknown_fury_when_life_does_not_pin_it(self):
         # The loser's Fury never shows in life/pillz beyond its cost, so the

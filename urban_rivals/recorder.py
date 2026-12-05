@@ -24,11 +24,14 @@ def _card(c):
 
 def _resources(state: State):
     """Life and pillz per player, plus running effects (Poison, Heal, Dope...)
-    when any are active: the board does not show them, but the next round's
-    life/pillz depend on them."""
+    when any are active and whether the player won the previous round when
+    known: the board does not show them, but the next round's life/pillz
+    depend on them (Revenge, Confidence)."""
     out = []
     for p in state.players:
         entry = {"life": p.life, "pillz": p.pillz}
+        if p.last_won is not None:
+            entry["last_won"] = p.last_won
         if p.effects:
             entry["effects"] = [asdict(e) for e in p.effects]
         out.append(entry)
