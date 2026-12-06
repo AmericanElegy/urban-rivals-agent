@@ -212,6 +212,9 @@ class ModernFrameTests(unittest.TestCase):
         reader.frame = load("modern_draw.jpg")     # part 61 at 500 s
         self.assertEqual(reader.result(None), "draw")
         self.assertEqual(reader.result_lives(), (4, 4))
+        # A tied clash stamps "ÉGALITÉ" on the round's card: not the result.
+        reader.frame = load("french_tie_stamp.jpg")    # thegrind at 3267 s
+        self.assertIsNone(reader.result(None))
         # Two digits beside the heart: a box sized for one cut "10" to "0".
         reader.frame = load("french_victory_ten.jpg")   # thegrind at 504 s
         self.assertEqual(reader.result(None), "victory")

@@ -1096,13 +1096,16 @@ class ModernReader(ClashTotals, CanvasReader):
         board). Only a large word on its own counts: card abilities such as
         "Defeat: +2 Life" are on screen all match long, in small print."""
         if self.frame is None:
-            words = [(normalize(t), 1.0) for t, _, _ in self.ocr.tokens(image, (0, 0, 1, 1), .7)]
+            words = [(normalize(t), 1.0, 0.0) for t, _, _ in self.ocr.tokens(image, (0, 0, 1, 1), .7)]
         else:
             height = self.frame.shape[0]
-            words = [(normalize(text), (max(p[1] for p in points) - min(p[1] for p in points)) / height)
+            words = [(normalize(text), (max(p[1] for p in points) - min(p[1] for p in points)) / height,
+                      min(p[1] for p in points) / height)
                      for points, text, score in _full_ocr(self.ocr, self.frame) if float(score) >= .7]
-        for word, size in words:
-            if word in ("victory", "defeat", "draw") and size >= .06:
+        for word, size, top in words:
+            # The title is at the top; a tied clash stamps a big "ÉGALITÉ"
+            # on the round's card mid-screen (French stream at 3268 s).
+            if word in ("victory", "defeat", "draw") and size >= .06 and top < .2:
                 return word
         return None
 
