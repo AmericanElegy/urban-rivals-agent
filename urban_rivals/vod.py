@@ -1217,7 +1217,10 @@ class VodScanner:
     def _note_hud(self, image, t) -> None:
         """Between the boards, the HUD shows pillz already moved into the bids.
         Kept for the match's last round, which no board follows."""
-        if t - self._hud_checked < (.5 if self._last_round() else 1.5):
+        # A new reading waits for a second one; read it again soon, as the
+        # last board may leave for the result screen within two seconds.
+        unconfirmed = self._hud_seen is not None and self._hud_seen != self.post_bid
+        if t - self._hud_checked < (.5 if self._last_round() or unconfirmed else 1.5):
             return
         self._hud_checked = t
         read = getattr(self.reader, "read_resources", None)

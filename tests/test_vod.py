@@ -797,6 +797,27 @@ class ScannerTests(unittest.TestCase):
             kept.append(tuple(scanner.attack))
         self.assertEqual(kept, [(None, None), (16, None), (16, None), (16, 8), (16, 8), (24, 8)])
 
+    def test_new_hud_reading_is_confirmed_half_a_second_later(self):
+        # French stream at 1452 s: the last board shows 8 vs 4 for under two
+        # seconds before the result screen, already scrolled past our row.
+        class Reader(FakeReader):
+            reads = [(8, 9, 0, 9), (8, 9, 0, 9), (8, 4, 0, 0), (8, 4, 0, 0)]
+            def read_resources(self, image):
+                life, theirs, pillz, their_pillz = self.reads.pop(0)
+                return {"our_life": life, "opponent_life": theirs,
+                        "our_pillz": pillz, "opponent_pillz": their_pillz}
+        state = State((Player(OURS, 10, 10, used=(0, 1)), Player(THEIRS, 9, 9, used=(0, 1))),
+                      leader=0, round=3, day=True)
+        scanner = VodScanner(Reader([]), None)
+        scanner.state = state
+        for t in (10, 11.5, 13, 13.5):
+            scanner._note_hud(None, t)
+        self.assertIn((8, 4), scanner.lives)
+        self.assertEqual(scanner._read_at[("lives", (8, 4))], 13.5)
+        # A confirmed reading is read again only every 1.5 s.
+        scanner._note_hud(None, 14)
+        self.assertEqual(scanner._hud_checked, 13.5)
+
     def test_clash_total_shown_once_before_the_screen_closes(self):
         # French stream at 297 s: theirs held at 42, then 56 for one read.
         class Reader(FakeReader):
