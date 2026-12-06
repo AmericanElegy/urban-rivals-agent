@@ -1211,6 +1211,7 @@ class VodScanner:
         self.attack = [None, None]         # clash-screen totals read twice in a row
         self._read_at = {}                 # when each of those was last read
         self._attack_seen = (None, None)
+        self._attack_seen_at = float("-inf")
         self._attack_checked = float("-inf")
 
     def _note_hud(self, image, t) -> None:
@@ -1248,12 +1249,21 @@ class VodScanner:
         if read is None or self.state is None or t - self._attack_checked < .4:
             return
         self._attack_checked = t
-        values = read() or (None, None)
+        values = tuple(read() or (None, None))
         for side in range(2):
             if values[side] is not None and values[side] == self._attack_seen[side]:
                 self.attack[side] = values[side]
                 self._read_at[("attack", side)] = t
-        self._attack_seen = tuple(values)
+        if values == (None, None):
+            # The clash screen closed. Its totals only count up, and the
+            # final one can show for a single read (French stream: 42 held,
+            # then 56 for half a second): a higher last read is the total.
+            for side in range(2):
+                last = self._attack_seen[side]
+                if last is not None and self.attack[side] is not None and last > self.attack[side]:
+                    self.attack[side] = last
+                    self._read_at[("attack", side)] = self._attack_seen_at
+        self._attack_seen, self._attack_seen_at = values, t
 
     @staticmethod
     def _outcome(us, them, result, after) -> bool:

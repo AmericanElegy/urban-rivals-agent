@@ -797,6 +797,26 @@ class ScannerTests(unittest.TestCase):
             kept.append(tuple(scanner.attack))
         self.assertEqual(kept, [(None, None), (16, None), (16, None), (16, 8), (16, 8), (24, 8)])
 
+    def test_clash_total_shown_once_before_the_screen_closes(self):
+        # French stream at 297 s: theirs held at 42, then 56 for one read.
+        class Reader(FakeReader):
+            reads = [(42, 0), (46, 42), (46, 42), (46, 56), None, (None, None)]
+            def attacks(self):
+                return self.reads.pop(0)
+        state = State((Player(OURS, 14, 12), Player(THEIRS, 14, 12)), leader=0, round=1, day=True)
+        scanner = VodScanner(Reader([]), None)
+        scanner.state = state
+        for i in range(5):
+            scanner._note_attack(10 + i * .5)
+        self.assertEqual(scanner.attack, [46, 56])
+        self.assertEqual(scanner._read_at[("attack", 1)], 11.5)
+        # A lower last read (a glitch, not the count-up) changes nothing.
+        Reader.reads = [(46, 56), (46, 56), (46, 50), (None, None)]
+        scanner._attack_seen = (None, None)
+        for i in range(4):
+            scanner._note_attack(20 + i * .5)
+        self.assertEqual(scanner.attack, [46, 56])
+
     def test_result_without_a_read_match_is_not_recorded(self):
         self.assertEqual(self.run_script(["defeat"] * 5 + [None]), [])
 
