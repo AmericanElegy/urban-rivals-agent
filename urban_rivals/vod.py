@@ -237,6 +237,14 @@ class ClashTotals:
         return tuple(out) if any(v is not None for v in out) else None
 
 
+    @staticmethod
+    def _digits(tokens):
+        """OCR tokens beside a heart, upper-cased; digits read apart ("1", "0") join left to right."""
+        words = [(t.strip().upper(), x) for t, x, _ in tokens]
+        if len(words) > 1 and all(w.isdigit() for w, _ in words):
+            return ["".join(w for w, _ in sorted(words, key=lambda word: word[1]))]
+        return [w for w, _ in words]
+
     def result_lives(self):
         """(ours, theirs) life on the match-end screen, else None.
 
@@ -264,14 +272,15 @@ class ClashTotals:
         image = Image.fromarray(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
         read = []      # (y, life) for each red shape with one number beside it
         for x, y, w, h in hearts:
-            box = ((x - 3.2 * h) / W, (y - .6 * h) / H, (x - .2 * h) / W, (y + 1.6 * h) / H)
-            tokens = [t.strip().upper() for t, _, _ in self.ocr.tokens(image, box, .5)]
+            # Wide enough for two digits: a narrower box cut "10" down to "0".
+            box = ((x - 5 * h) / W, (y - .6 * h) / H, (x - .2 * h) / W, (y + 1.6 * h) / H)
+            tokens = self._digits(self.ocr.tokens(image, box, .5))
             if not tokens:
                 # A lone digit on the 1080p French stream is too small for
                 # the detector; read it again four times larger.
                 crop = image.crop((int(box[0] * W), int(box[1] * H), int(box[2] * W), int(box[3] * H)))
                 crop = crop.resize((crop.width * 4, crop.height * 4), Image.LANCZOS)
-                tokens = [t.strip().upper() for t, _, _ in self.ocr.tokens(crop, (0, 0, 1, 1), .5)]
+                tokens = self._digits(self.ocr.tokens(crop, (0, 0, 1, 1), .5))
             if len(tokens) != 1:
                 continue      # a red avatar or icon, not a heart
             token = "0" if tokens[0] in ("D", "O") else tokens[0]

@@ -212,6 +212,10 @@ class ModernFrameTests(unittest.TestCase):
         reader.frame = load("modern_draw.jpg")     # part 61 at 500 s
         self.assertEqual(reader.result(None), "draw")
         self.assertEqual(reader.result_lives(), (4, 4))
+        # Two digits beside the heart: a box sized for one cut "10" to "0".
+        reader.frame = load("french_victory_ten.jpg")   # thegrind at 504 s
+        self.assertEqual(reader.result(None), "victory")
+        self.assertEqual(reader.result_lives(), (10, 0))
         # Without exactly one heart per row there is nothing to read.
         blank = frame.copy()
         blank[:40] = 0
