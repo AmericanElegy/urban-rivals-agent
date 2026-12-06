@@ -528,13 +528,13 @@ class WorldReader(ClashTotals, CanvasReader):
         return "fight" in normalize(self.text(image, (0, .40, 1, .78), .7))
 
     def result(self, image):
-        """'victory' / 'defeat' on the match-end screen, else None.
+        """'victory' / 'defeat' / 'draw' on the match-end screen, else None.
 
         Only a word on its own counts: card abilities such as "Defeat: +2
         Life" are on screen all match long."""
         for text, _, _ in self.ocr.tokens(image, self.RESULT_BOX, .7):
             word = normalize(text)
-            if word in ("victory", "defeat"):
+            if word in ("victory", "defeat", "draw"):
                 return word
         return None
 
@@ -1056,7 +1056,7 @@ class ModernReader(ClashTotals, CanvasReader):
         return super().stake_open(image)
 
     def result(self, image):
-        """'victory' / 'defeat' as the match-end title, else None.
+        """'victory' / 'defeat' / 'draw' as the match-end title, else None.
 
         Read off the whole frame (the title can sit above the fitted
         board). Only a large word on its own counts: card abilities such as
@@ -1068,7 +1068,7 @@ class ModernReader(ClashTotals, CanvasReader):
             words = [(normalize(text), (max(p[1] for p in points) - min(p[1] for p in points)) / height)
                      for points, text, score in _full_ocr(self.ocr, self.frame) if float(score) >= .7]
         for word, size in words:
-            if word in ("victory", "defeat") and size >= .06:
+            if word in ("victory", "defeat", "draw") and size >= .06:
                 return word
         return None
 
@@ -1218,6 +1218,16 @@ class VodScanner:
                 self.attack[side] = values[side]
         self._attack_seen = tuple(values)
 
+    @staticmethod
+    def _outcome(us, them, result, after) -> bool:
+        """The match ends after this round with the result shown: a draw on
+        equal lives, else the side with more life wins."""
+        if not after.terminal:
+            return False
+        if result == "draw":
+            return us == them
+        return us != them and (us > them) == (result == "victory")
+
     def _final_round(self, result: str, end=None) -> None:
         """Record the match's last round from the board before it, the attack
         totals on its clash screen and the life the HUD showed after it: only
@@ -1238,7 +1248,7 @@ class VodScanner:
         read before the bids are placed; the attack totals cannot.)"""
         from .engine import Move, resolve
         state = self.state
-        if not self.rebuild_final or state is None or result not in ("victory", "defeat"):
+        if not self.rebuild_final or state is None or result not in ("victory", "defeat", "draw"):
             return
         last = self._last_round()
         board_lives = tuple(p.life for p in state.players)
@@ -1264,11 +1274,11 @@ class VodScanner:
                 if end is not None:
                     if (us, them) != tuple(end):
                         continue
-                    if after.terminal and (us == them or (us > them) != (result == "victory")):
+                    if (after.terminal or result == "draw") and not self._outcome(us, them, result, after):
                         continue
                     fits.append((ours, theirs, after))
                     continue
-                if not after.terminal or us == them or (us > them) != (result == "victory"):
+                if not self._outcome(us, them, result, after):
                     continue
                 winner = 0 if us > them else 1
                 # On a knock-out the HUD never shows the 0: the result screen

@@ -14,7 +14,8 @@ from .mode_policy import recommend_move, VALID_MODES
 
 
 _FRENCH = ((r"tour\s*de\s*l\W?\s*adversaire", "OPPONENT'S TURN"), (r"ton\s*tour", "YOUR TURN"),
-           (r"(?<![a-z])tour(?=\s*\d\s*/)", "ROUND"), (r"victoire", "VICTORY"), (r"d[eé]faite", "DEFEAT"))
+           (r"(?<![a-z])tour(?=\s*\d\s*/)", "ROUND"), (r"victoire", "VICTORY"), (r"d[eé]faite", "DEFEAT"),
+           (r"[eé]galit[eé]", "DRAW"))
 
 
 def english(text):

@@ -209,6 +209,9 @@ class ModernFrameTests(unittest.TestCase):
         self.assertIsNone(reader.result(None))
         reader.frame = load("modern_victory.jpg")
         self.assertEqual(reader.result(None), "victory")
+        reader.frame = load("modern_draw.jpg")     # part 61 at 500 s
+        self.assertEqual(reader.result(None), "draw")
+        self.assertEqual(reader.result_lives(), (4, 4))
         # Without exactly one heart per row there is nothing to read.
         blank = frame.copy()
         blank[:40] = 0
@@ -615,6 +618,18 @@ class ScannerTests(unittest.TestCase):
         # Nothing read after the clash: nothing to check against.
         self.assertEqual(self.final_rows(state, (30, 24), set(), "victory"), [])
         self.assertEqual(self.final_rows(state, (None, 24), {(6, 0)}, "victory"), [])
+
+    def test_last_round_of_a_draw_rebuilt_on_equal_lives(self):
+        # Part 61 at 500 s: "DRAW", 4 vs 4. Here D (30) beats H (24) and
+        # deals 5: 6 vs 11 becomes 6 vs 6.
+        state = State((Player(OURS, 6, 5, used=(0, 1, 2)), Player(THEIRS, 11, 2, used=(0, 1, 2))),
+                      leader=0, round=4, day=True)
+        rows = self.final_rows(state, (30, 24), {(6, 6)}, "draw")
+        self.assertEqual((rows[0]["played"], rows[0]["pillz"]), ([3, 3], [5, 2]))
+        self.assertEqual(len(self.final_rows(state, (30, 24), set(), "draw", end=(6, 6))), 1)
+        # A draw must end on equal lives; the same round cannot be a victory.
+        self.assertEqual(self.final_rows(state, (30, 24), {(6, 6)}, "victory"), [])
+        self.assertEqual(self.final_rows(state, (30, 24), set(), "draw", end=(6, 1)), [])
 
     def test_knock_out_rebuilt_when_the_hud_still_shows_the_old_life(self):
         # Part 55: the result screen comes before the HUD shows the 0, so the
