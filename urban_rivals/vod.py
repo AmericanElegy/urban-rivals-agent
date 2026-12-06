@@ -1175,6 +1175,7 @@ class VodScanner:
         self.seen_once = None              # see _keep_next
         self.lives = set()                 # life pairs read twice in a row on the HUD
         self.attack = [None, None]         # clash-screen totals read twice in a row
+        self._read_at = {}                 # when each of those was last read
         self._attack_seen = (None, None)
         self._attack_checked = float("-inf")
 
@@ -1198,6 +1199,7 @@ class VodScanner:
         if reading == self._hud_seen:
             self.post_bid = reading
             self.lives.add(reading[0])
+            self._read_at[("lives", reading[0])] = t
         self._hud_seen = reading
 
     def _last_round(self) -> bool:
@@ -1216,6 +1218,7 @@ class VodScanner:
         for side in range(2):
             if values[side] is not None and values[side] == self._attack_seen[side]:
                 self.attack[side] = values[side]
+                self._read_at[("attack", side)] = t
         self._attack_seen = tuple(values)
 
     @staticmethod
@@ -1329,7 +1332,15 @@ class VodScanner:
             self.rounds += 1
         elif single:
             return              # unconfirmed: the last round is not rebuilt from it
+        # The board was up before its round's clash: what was read since it
+        # was first seen belongs to that round, the match's last.
+        since = c[1]
+        lives = {l for l in self.lives if self._read_at.get(("lives", l), since) >= since}
+        attack = [a if self._read_at.get(("attack", i), since) >= since else None
+                  for i, a in enumerate(self.attack)]
+        read_at = self._read_at
         self._round_reads()
+        self.lives, self.attack, self._read_at = lives, attack, read_at
         self.state = state
 
     def _skipped_once(self, board) -> bool:

@@ -546,6 +546,23 @@ class ScannerTests(unittest.TestCase):
         self.assertEqual([r["type"] for r in rows], ["round", "result"])
         self.assertEqual(rows[0]["played"], [0, 2])
 
+    def test_last_board_accepted_at_the_end_keeps_its_own_clash_reads(self):
+        # French stream at 4318 s: the round-4 board is only accepted when
+        # the match ends, after its clash; the totals and lives read since it
+        # was first seen are that round's, those from before are not.
+        after = resolve(START, Move(0, 3), Move(2, 4))
+        spent = ((3, None, None, None), (None, None, 4, None))
+        with tempfile.TemporaryDirectory() as d:
+            scanner = VodScanner(FakeReader([]), TaggedRecorder(MatchRecorder(Path(d) / "m.jsonl"), "s.mkv"))
+            scanner.state = START
+            scanner.candidate = ((after, 0, spent), 20.0, 2)
+            scanner.attack, scanner.lives = [16, 8], {(12, 12), (9, 5)}
+            scanner._read_at = {("attack", 0): 25.0, ("attack", 1): 15.0,
+                                ("lives", (12, 12)): 15.0, ("lives", (9, 5)): 26.0}
+            scanner._last_candidate()
+            self.assertEqual(scanner.state, after)
+            self.assertEqual((scanner.attack, scanner.lives), ([16, None], {(9, 5)}))
+
     def test_board_read_twice_then_bid_moved_counts(self):
         from dataclasses import replace
         after = resolve(START, Move(0, 3), Move(2, 4))
