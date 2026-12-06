@@ -166,17 +166,11 @@ class ClashTotals:
         out = [None, None]
         heights = [None, None]     # height of each total read beside its label
         labelled = [False, False]
-        for key, score, x0, x1, y0, y1 in boxes:
-            side = self.ATTACK_LABELS.get(key)
+        label_box = [None, None]   # where each small label was read
+
+        def beside(x0, x1, y0, y1, plain):
+            """Totals read right above or below a label's box."""
             lw, lh = x1 - x0, y1 - y0
-            plain = side is None and key == "attack" and score >= .9 and lh >= H / 20
-            if plain:
-                # World client: a big plain "ATTACK" with the total above it,
-                # ours over the card on the right, theirs on the left.
-                side = 0 if (x0 + x1) / 2 > W / 2 else 1
-            if side is None:
-                continue
-            labelled[side] = True
             near = [(min(abs(b[5] - y0), abs(b[4] - y1)), int(b[0]), b[5] - b[4], (b[2] + b[3]) / 2) for b in boxes
                     if b[0].isdigit() and b[1] >= .8 and b[5] - b[4] >= (1.2 if plain else 1.5) * lh
                     and x0 - .5 * lw <= (b[2] + b[3]) / 2 <= x1 + .5 * lw
@@ -193,6 +187,37 @@ class ClashTotals:
                     digits = [t for t, _, _ in self.ocr.tokens(image, box, .8) if t.isdigit()]
                     if len(digits) == 1:
                         near.append((0, int(digits[0]), None, None))
+            return near
+
+        for key, score, x0, x1, y0, y1 in boxes:
+            side = self.ATTACK_LABELS.get(key)
+            lh = y1 - y0
+            plain = side is None and key == "attack" and score >= .9 and lh >= H / 20
+            if plain:
+                # World client: a big plain "ATTACK" with the total above it,
+                # ours over the card on the right, theirs on the left.
+                side = 0 if (x0 + x1) / 2 > W / 2 else 1
+            if side is None:
+                continue
+            labelled[side] = True
+            if not plain:
+                label_box[side] = (x0, x1, y0, y1)
+            near = beside(x0, x1, y0, y1, plain)
+            if len({n[1] for n in near}) == 1:
+                out[side] = near[0][1]
+                if near[0][2] is not None:
+                    heights[side] = (near[0][2], near[0][3])
+        vs = [b for b in boxes if b[0] == "vs" and b[5] - b[4] >= H / 15]
+        for side in range(2):
+            other = 1 - side
+            if out[side] is not None or labelled[side] or label_box[other] is None or len(vs) != 1:
+                continue
+            # The newer client lays the two small labels out point-symmetric
+            # about the "VS" (ours top right, theirs bottom left): when OCR
+            # misses one label (French stream, 844 s), read beside its mirror.
+            cx, cy = (vs[0][2] + vs[0][3]) / 2, (vs[0][4] + vs[0][5]) / 2
+            x0, x1, y0, y1 = label_box[other]
+            near = beside(2 * cx - x1, 2 * cx - x0, 2 * cy - y1, 2 * cy - y0, False)
             if len({n[1] for n in near}) == 1:
                 out[side] = near[0][1]
                 if near[0][2] is not None:
@@ -1501,8 +1526,10 @@ class VodScanner:
                 # the banner is read: only a round banner rules it out.
                 if not re.search(r"ROUND|TURN", banner, re.I):
                     self._note_attack(t)
-            # The result screen stays up for seconds: check it every 2 s.
-            if (not self.dense and not self.reader.banner(image)
+            # The result screen stays up for seconds: check it every 2 s. Its
+            # level line or queue timer can show where the banner is read
+            # (French stream): only a round banner rules it out.
+            if (not self.dense and not re.search(r"ROUND|TURN", self.reader.banner(image), re.I)
                     and t - self._result_checked >= 2.0):
                 self._result_checked = t
                 result = self.reader.result(image)

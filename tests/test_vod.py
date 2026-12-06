@@ -367,6 +367,29 @@ class WorldClashTests(unittest.TestCase):
         with mock.patch.object(vod, "_full_ocr", return_value=found + [box("25", 300, 380, 300, 360)]):
             self.assertEqual(reader.attacks(), (36, None))
 
+    def test_missed_label_is_found_mirrored_about_the_vs(self):
+        # thegrindguyyy 844 s: OCR misses "ATTAQUE ADVERSAIRE"; it sits
+        # point-symmetric to "TON ATTAQUE" about the "VS", the 8 right below.
+        from unittest import mock
+        from urban_rivals import vod
+        def box(text, x0, x1, y0, y1):
+            return ([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], text, 1.0)
+        found = [box("4", 1380, 1420, 190, 250), box("TON ATTAQUE", 1351, 1459, 279, 296),
+                 box("VS", 870, 1070, 470, 610), box("8", 488, 528, 816, 870),
+                 box("3", 671, 709, 16, 51)]
+        reader = vod.ModernReader.__new__(vod.ModernReader)
+        reader.frame, reader.ocr = np.zeros((1080, 1920, 3), np.uint8), None
+        with mock.patch.object(vod, "_full_ocr", return_value=found):
+            self.assertEqual(reader.attacks(), (4, 8))
+        # Our 4 only read up close and no "VS": nothing to mirror about or
+        # compare sizes with, so no guess.
+        class OCR:
+            def tokens(self, image, box, minimum):
+                return [("4", 0, .99)] if box[1] < .3 else []
+        reader.ocr = OCR()
+        with mock.patch.object(vod, "_full_ocr", return_value=[b for b in found if b[1] not in ("VS", "4")]):
+            self.assertEqual(reader.attacks(), (4, None))
+
     def test_attack_totals_on_the_french_clash_screen(self):
         # thegrindguyyy 1046 s: "TON ATTAQUE" under our 48, "ATTAQUE ADVERSAIRE" over theirs.
         from unittest import mock
@@ -537,6 +560,32 @@ class ScannerTests(unittest.TestCase):
                 rows = [json.loads(l) for l in out.read_text().splitlines()]
             self.assertEqual(seen[-1:], expected)
             self.assertEqual(rows[-1]["type"], "result")
+
+    def test_result_checked_while_other_text_shows_in_the_banner(self):
+        # French stream at 848 s: the level line sits where the banner is
+        # read; the result (and its lives) must still be found in time.
+        after = resolve(START, Move(0, 3), Move(2, 4))
+        first = Board(START, None, 60, ((None,) * 4, (None,) * 4))
+        second = Board(after, 0, 60, ((3, None, None, None), (None, None, 4, None)))
+        seen = []
+        class Reader(FakeReader):
+            def banner(self, image):
+                item = self.current if self.read_this_frame else (self.script[0] if self.script else None)
+                return "NIV 1001" if isinstance(item, str) else super().banner(image)
+            def result_lives(self):
+                return (9, 0)
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "matches.jsonl"
+            scanner = VodScanner(Reader([first, first, second, second] + ["victory"] * 5),
+                                 TaggedRecorder(MatchRecorder(out), "stream.mkv"))
+            scanner.panel = (0, 0, 64, 36)
+            scanner._final_round = lambda result, end=None: seen.append(end)
+            for i in range(9):
+                scanner.frame(np.zeros((36, 64, 3), np.uint8), 10.0 + i * .5)
+                scanner.reader.next_frame()
+            rows = [json.loads(l) for l in out.read_text().splitlines()]
+        self.assertEqual(seen, [(9, 0)])
+        self.assertEqual(rows[-1]["result"], "victory")
 
     def test_board_read_twice_just_before_the_result_counts(self):
         after = resolve(START, Move(0, 3), Move(2, 4))
