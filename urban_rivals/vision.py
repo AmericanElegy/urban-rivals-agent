@@ -1285,7 +1285,16 @@ class VisionSession:
                     return res
                 raise RecognitionError("Unexpected open stake panel; close it before starting")
             if self.advisor and not self.execute:
-                board=self.reader.board(image,self.state,self.submitted,allow_mid_match=True)
+                # The Advisor never clicks, so a frame caught mid-animation is
+                # skipped rather than ending the run; Auto-Play still stops.
+                try:
+                    board=self.reader.board(image,self.state,self.submitted,allow_mid_match=True)
+                except RecognitionError as error:
+                    self.board_candidate=None
+                    res={"status":f"Advisor: frame not readable ({error}); waiting","action":None}
+                    if getattr(self,"_last_recommendation",None) is not None:
+                        res["recommendation"]=self._last_recommendation
+                    return res
             else:
                 board=self.reader.board(image,self.state,self.submitted)
             if board is None:

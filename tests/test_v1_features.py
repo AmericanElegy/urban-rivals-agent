@@ -166,6 +166,43 @@ class LiveReadinessTests(unittest.TestCase):
         self.assertIsNone(res2["action"])
         self.assertIn("stake panel", res2["status"].lower())
 
+    def test_advisor_skips_an_unreadable_frame_but_inspect_stops(self):
+        from urban_rivals.vision import Board, RecognitionError, VisionSession
+
+        c1 = Card("Alpha", 7, 5, 3, "Bangers")
+        c2 = Card("Beta", 6, 4, 2, "Bangers")
+        state = State((Player((c1, c2), life=12, pillz=12), Player((c2, c1), life=12, pillz=12)),
+                      leader=0, round=1, day=True)
+
+        class FlakyReader:
+            CENTERS = (0.22, 0.40, 0.59, 0.77)
+            fail = False
+
+            def text(self, image, box, minimum=0.85):
+                return "ROUND 1/4 YOUR TURN"
+
+            def board(self, image, previous=None, submitted=None, allow_mid_match=False):
+                if self.fail:
+                    raise RecognitionError("Played-card overlays disagree with round number")
+                return Board(state, None, 60, ((None, None), (None, None)))
+
+        reader = FlakyReader()
+        session = VisionSession(reader=reader, execute=False, mode="efc", advisor=True)
+        first = session.step(None)
+        reader.fail = True
+        skipped = session.step(None)
+        self.assertNotIn("stop", skipped)
+        self.assertIsNone(skipped["action"])
+        self.assertIn("not readable", skipped["status"])
+        self.assertEqual(skipped["recommendation"], first["recommendation"])
+        reader.fail = False
+        self.assertIn("recommendation", session.step(None))
+
+        strict = VisionSession(reader=reader, execute=False, mode="efc", advisor=False)
+        reader.fail = True
+        with self.assertRaises(RecognitionError):
+            strict.step(None)
+
     def test_recommend_move_respects_allow_fury_false_for_autoplay(self):
         c1 = Card("Alpha", 7, 5, 3, "Bangers")
         c2 = Card("Beta", 6, 4, 2, "Bangers")

@@ -49,6 +49,17 @@
       });
       document.body.appendChild(hud);
     }
+    // Sit beside the game: on a wide screen the window corner is far from it.
+    const rect = getCanvasRect();
+    if (rect && rect.left >= 260) {
+      Object.assign(hud.style, { top: `${Math.max(12, rect.top)}px`, bottom: "",
+        left: "", right: `${window.innerWidth - rect.left + 12}px` });
+    } else if (rect && window.innerWidth - rect.right >= 260) {
+      Object.assign(hud.style, { top: `${Math.max(12, rect.top)}px`, bottom: "",
+        left: `${rect.right + 12}px`, right: "" });
+    } else {
+      Object.assign(hud.style, { top: "", bottom: "12px", left: "12px", right: "" });
+    }
     const winPct = Math.round((rec.win_prob ?? 0.5) * 100);
     const furyText = rec.fury ? "ON" : "OFF";
     hud.innerHTML = `
