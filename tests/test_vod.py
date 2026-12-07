@@ -800,6 +800,36 @@ class ScannerTests(unittest.TestCase):
             kept.append(tuple(scanner.attack))
         self.assertEqual(kept, [(None, None), (16, None), (16, None), (16, 8), (16, 8), (24, 8)])
 
+    def test_board_of_a_round_we_lead_read_after_our_bid(self):
+        # French stream at 1445 s: we lead round 4 and play within a second;
+        # only "OPPONENT'S TURN" boards show, our pillz already net of the bid.
+        from unittest import mock
+        from urban_rivals import vision, vod
+        reader = vod.ModernReader.__new__(vod.ModernReader)
+        reader.calibrated = True
+        reader.banner = lambda image: "ROUND 4/4 OPPONENT'S TURN 00:57"
+        reader.read_resources = None
+        del reader.read_resources
+        hud = {"our_life": 8, "opponent_life": 9, "our_pillz": 0, "opponent_pillz": 9}
+        seen = []
+        def board(self, image, previous, submitted, allow_mid_match):
+            seen.append((self.read_resources(image), getattr(self, "_opponent_to_lead", False)))
+            return "board"
+        previous = State((Player(OURS, 10, 10, used=(1, 3)), Player(THEIRS, 9, 9, used=(1, 2))),
+                         leader=1, round=3, day=True)
+        with mock.patch.object(vod.ModernReader, "read_resources", lambda self, image: dict(hud)),                 mock.patch.object(vision.CanvasReader, "board", board):
+            # No HUD read during the deal: nothing to go on.
+            reader.hud_confirmed = [((8, 9), (0, 9))]
+            self.assertIsNone(reader.board(None, previous, None, True))
+            # Read during the deal (10 pillz), then after our bid (0).
+            reader.hud_confirmed = [((10, 9), (10, 9)), ((8, 9), (10, 9)), ((8, 9), (0, 9))]
+            self.assertEqual(reader.board(None, previous, None, True), "board")
+            self.assertEqual(seen[-1], (dict(hud, our_pillz=10), False))
+            # The opponent leads instead: the usual awaiting-board rule.
+            previous = replace(previous, leader=0)
+            reader.board(None, previous, None, True)
+            self.assertEqual(seen[-1], (hud, True))
+
     def test_new_hud_reading_is_confirmed_half_a_second_later(self):
         # French stream at 1452 s: the last board shows 8 vs 4 for under two
         # seconds before the result screen, already scrolled past our row.

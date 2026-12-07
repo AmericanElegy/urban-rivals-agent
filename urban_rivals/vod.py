@@ -1075,6 +1075,8 @@ class ModernReader(ClashTotals, CanvasReader):
                     or int(shown[1]) != previous.round + 1):
                 return None
             self._last_banner = (id(image), f"ROUND {shown[1]}/4 YOUR TURN")
+            if previous.leader == 1:
+                return self._after_our_lead(image, previous, submitted)
             self._opponent_to_lead = True
             try:
                 return super().board(image, previous, submitted, allow_mid_match)
@@ -1085,6 +1087,28 @@ class ModernReader(ClashTotals, CanvasReader):
                 return None
             self.calibrate(image)
         return super().board(image, previous, submitted, allow_mid_match)
+
+    def _after_our_lead(self, image, previous, submitted):
+        """The board of a round we lead, read only once our bid is placed
+        ("OPPONENT'S TURN", our card raised): the streamer often plays within
+        a second, before any YOUR TURN frame. Our pillz on it are already
+        net of the bid; the HUD read twice during the deal, with the same
+        lives and opponent pillz, gives them before it. The engine still has
+        to reproduce the previous round from this board."""
+        values = self.read_resources(image)
+        before = [reading[1][0] for reading in getattr(self, "hud_confirmed", ())
+                  if reading[0] == (values["our_life"], values["opponent_life"])
+                  and reading[1][1] == values["opponent_pillz"] and reading[1][0] > values["our_pillz"]]
+        if not before:
+            # Only the pillz after the bid were read: a bid of 0 and a missed
+            # deal look the same, so nothing is assumed.
+            return None
+        bid_free = dict(values, our_pillz=max(before))
+        self.read_resources = lambda image: dict(bid_free)
+        try:
+            return super().board(image, previous, submitted, True)
+        finally:
+            del self.read_resources
 
     def stake_open(self, image):
         return super().stake_open(image)
@@ -1209,6 +1233,7 @@ class VodScanner:
     def _round_reads(self) -> None:
         """Forget what was read between the boards of the previous round."""
         self.post_bid = self._hud_seen = None
+        self.hud_confirmed = []            # every HUD reading read twice in a row, in order
         self.seen_once = None              # see _keep_next
         self.lives = set()                 # life pairs read twice in a row on the HUD
         self.attack = [None, None]         # clash-screen totals read twice in a row
@@ -1239,6 +1264,7 @@ class VodScanner:
             return
         if reading == self._hud_seen:
             self.post_bid = reading
+            self.hud_confirmed.append(reading)
             self.lives.add(reading[0])
             self._read_at[("lives", reading[0])] = t
         self._hud_seen = reading
@@ -1532,6 +1558,7 @@ class VodScanner:
                 self.dense = False
                 return
         try:
+            self.reader.hud_confirmed = self.hud_confirmed
             board = self.reader.board(image, self.state, None, allow_mid_match=True)
         except RecognitionError:
             board = None
