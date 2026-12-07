@@ -104,6 +104,19 @@ class TrainingTests(unittest.TestCase):
             self.assertEqual(result["device"], "cpu")
             self.assertIsNotNone(value_model.ValueModel(out))
 
+    def test_training_over_shards_keeps_the_best_epoch(self):
+        from urban_rivals.train_value import train
+        with tempfile.TemporaryDirectory() as d:
+            for i in range(3):
+                xs, ys = _chunk((10 + i, 100))
+                np.savez(Path(d) / f"shard-{i}.npz", x=xs, y=ys)
+            out = Path(d) / "m.npz"
+            result = train(d, str(out), epochs=3, hidden=16, batch=256, device="cpu")
+            self.assertEqual(result["shards"], 3)
+            self.assertEqual(result["best"]["val_loss"],
+                             min(h["val_loss"] for h in result["history"]))
+            self.assertIsNotNone(value_model.ValueModel(out))
+
 
 if __name__ == "__main__":
     unittest.main()
