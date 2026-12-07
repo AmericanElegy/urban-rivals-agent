@@ -16,7 +16,7 @@ import os
 import random
 import time
 
-from .engine import Player, State, resolve
+from .engine import Move, Player, State, resolve
 from .planner import _final, rollout_move
 from .value_model import WIDTH, features, mirrored
 
@@ -51,14 +51,47 @@ def play(rng: random.Random, state: State) -> tuple[list[State], float] | None:
     return seen, _final(state)
 
 
+def planned_move(rng: random.Random, state: State, side: int, observed: int | None) -> Move:
+    """A move drawn from the planner's mixed strategy (valued by the loaded model)."""
+    from . import planner
+    p = planner.plan(state, side, observed)
+    return rng.choices(p.moves, weights=p.probabilities)[0]
+
+
+def play_planned(rng: random.Random, state: State) -> tuple[list[State], float]:
+    """One match with the planner on both seats: the leader plays, then the
+    responder answers having seen the lead card, as in the game."""
+    seen = []
+    while not state.terminal:
+        seen.append(state)
+        lead = state.leader
+        moves = [None, None]
+        moves[lead] = planned_move(rng, state, lead, None)
+        moves[1 - lead] = planned_move(rng, state, 1 - lead, moves[lead].card)
+        state = resolve(state, moves[0], moves[1])
+    return seen, _final(state)
+
+
 _POOL_CACHE = None
 
 
+def _use_model(model: str) -> None:
+    """Point this process's planner at one value model (never rollouts)."""
+    from . import planner, value_model
+    os.environ.pop("UR_AGENT_VALUE", None)
+    os.environ["UR_AGENT_VALUE_MODEL"] = model
+    planner.plan.cache_clear()
+    if value_model.load(model) is None:
+        raise ValueError(f"No value model at {model}")
+
+
 def _chunk(args):
-    seed, games = args
+    seed, games, model = (*args, None)[:3]
     global _POOL_CACHE
     if _POOL_CACHE is None:
         _POOL_CACHE = card_pool()
+    if model is not None:
+        _use_model(model)
     rng = random.Random(seed)
     xs, ys = [], []
     for _ in range(games):
@@ -66,7 +99,7 @@ def _chunk(args):
                        Player(deal(rng, _POOL_CACHE), 12, 12)),
                       leader=rng.randrange(2), day=rng.random() < .5)
         try:
-            played = play(rng, start)
+            played = play(rng, start) if model is None else play_planned(rng, start)
         except ValueError:
             continue
         if played is None:
@@ -83,11 +116,16 @@ def _chunk(args):
             np.asarray(ys, dtype=np.float32))
 
 
-def generate(games: int, out: str, workers: int | None = None, seed: int = 1) -> dict:
+def generate(games: int, out: str, workers: int | None = None, seed: int = 1,
+             model: str | None = None) -> dict:
+    """Self-play positions. With `model`, both seats play the planner valued by
+    that model instead of the simple rollout policy, so the recorded results
+    reflect stronger play (one round of model-improves-model training)."""
     import numpy as np
     workers = workers or max(1, (os.cpu_count() or 2) - 1)
-    per = 500
-    jobs = [(seed * 1_000_003 + i, min(per, games - i * per)) for i in range(math.ceil(games / per))]
+    per = 500 if model is None else 50
+    jobs = [(seed * 1_000_003 + i, min(per, games - i * per), model)
+            for i in range(math.ceil(games / per))]
     started = time.time()
     xs, ys = [], []
     with ProcessPoolExecutor(max_workers=workers) as pool:
@@ -156,3 +194,94 @@ def arena(deals: int = 50, seed: int = 7, candidate: str | None = None, promote:
         shutil.copyfile(candidate, value_model.DEFAULT_PATH)
     return {"games": n, "model_score": round(mean, 3), "ci95": round(ci, 3),
             "promoted": promoted, "live_model": str(value_model.DEFAULT_PATH) if promoted else None}
+
+
+def _duel_deal(args):
+    """One deal played twice, each model on each seat; returns model A's two scores."""
+    seed, a, b = args
+    global _POOL_CACHE
+    if _POOL_CACHE is None:
+        _POOL_CACHE = card_pool()
+    rng = random.Random(seed)
+    hands = (deal(rng, _POOL_CACHE), deal(rng, _POOL_CACHE))
+    leader, day = rng.randrange(2), rng.random() < .5
+    scores = []
+    for a_seat in (0, 1):
+        state = State((Player(hands[0], 12, 12), Player(hands[1], 12, 12)), leader=leader, day=day)
+        try:
+            while not state.terminal:
+                lead = state.leader
+                moves = [None, None]
+                for side in (lead, 1 - lead):
+                    _use_model(a if side == a_seat else b)
+                    moves[side] = planned_move(rng, state, side, None if side == lead else moves[lead].card)
+                state = resolve(state, moves[0], moves[1])
+        except ValueError:
+            return None
+        result = _final(state)
+        scores.append(result if a_seat == 0 else 1 - result)
+    return scores
+
+
+def duel(a: str, b: str, deals: int = 300, seed: int = 21, workers: int | None = None) -> dict:
+    """Model A against model B on the same deals from both seats (paired).
+
+    The score is A's average; the 95% interval is over deals, so the luck of
+    the deal cancels between the two seats."""
+    workers = workers or max(1, (os.cpu_count() or 2) - 1)
+    started = time.time()
+    with ProcessPoolExecutor(max_workers=workers) as pool:
+        pairs = [s for s in pool.map(_duel_deal, [(seed * 7919 + i, a, b) for i in range(deals)],
+                                     chunksize=4) if s is not None]
+    means = [sum(s) / 2 for s in pairs]
+    n = len(means)
+    mean = sum(means) / n if n else float("nan")
+    sd = (sum((m - mean) ** 2 for m in means) / max(1, n - 1)) ** .5 if n else float("nan")
+    return {"deals": n, "score_a": round(mean, 3), "ci95": round(1.96 * sd / max(1, n) ** .5, 3),
+            "seconds": round(time.time() - started, 1), "a": a, "b": b}
+
+
+def improve(generations: int = 3, games: int = 100_000, shards: int = 10, workers: int | None = None,
+            epochs: int = 8, deals: int = 300, folder: str = "local", seed: int = 101, log=print) -> list:
+    """Model-improves-model training.
+
+    Each generation: the live model plays itself (`games` matches in `shards`
+    files), a new model trains on those games only, and it replaces the live
+    model only if it beats it head-to-head on the same deals. The previous
+    live model is kept as value_model-gen<N>.npz.
+    """
+    import shutil
+    from pathlib import Path
+    from . import value_model
+    from .train_value import train
+    root = Path(folder)
+    live = root / value_model.DEFAULT_PATH.name
+    history = []
+    for g in range(1, generations + 1):
+        start = time.time()
+        frozen = root / f"value_model-gen{g - 1}.npz"
+        if not frozen.exists():
+            shutil.copyfile(live, frozen)
+        data = root / f"selfplay-gen{g}"
+        data.mkdir(parents=True, exist_ok=True)
+        per = math.ceil(games / shards)
+        for k in range(1, shards + 1):
+            shard = data / f"shard-{k:02d}.npz"
+            if not shard.exists():   # a stopped run resumes at the next shard
+                generate(per, str(shard), workers, seed * 1000 + g * 100 + k, model=str(frozen))
+            log(f"gen {g} shard {k}/{shards} {time.strftime('%H:%M')}")
+        candidate = root / f"value_model-gen{g}-candidate.npz"
+        trained = train(str(data), str(candidate), epochs)
+        log(f"gen {g} trained: best val {trained.get('best')}")
+        result = duel(str(candidate), str(frozen), deals, seed + g, workers)
+        promoted = result["score_a"] > .5
+        if promoted:
+            shutil.copyfile(candidate, live)
+            shutil.copyfile(candidate, root / f"value_model-gen{g}.npz")
+        record = {"generation": g, **result, "promoted": promoted,
+                  "minutes": round((time.time() - start) / 60, 1)}
+        log(record)
+        history.append(record)
+        if not promoted:
+            break   # the next generation would replay the same model
+    return history

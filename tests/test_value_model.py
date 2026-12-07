@@ -91,6 +91,28 @@ class SelfPlayTests(unittest.TestCase):
         self.assertEqual(len(xs) % 2, 0)
         self.assertTrue(all(abs(ys[i] + ys[i + 1] - 1) < 1e-9 for i in range(0, len(ys), 2)))
 
+    def test_model_plays_itself_and_duels_on_both_seats(self):
+        from urban_rivals.selfplay import duel
+        saved = {k: os.environ.get(k) for k in ("UR_AGENT_VALUE", "UR_AGENT_VALUE_MODEL")}
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                a, b = str(Path(d) / "a.npz"), str(Path(d) / "b.npz")
+                write_model(a, weight_on_life_gap=8.0)
+                write_model(b)
+                xs, ys = _chunk((4, 3, a))
+                self.assertTrue(len(xs))
+                self.assertEqual(len(xs) % 2, 0)
+                result = duel(a, b, deals=2, workers=1)
+                self.assertLessEqual(result["deals"], 2)
+                self.assertTrue(0 <= result["score_a"] <= 1 or result["deals"] == 0)
+        finally:
+            planner.plan.cache_clear()
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
+
 
 @unittest.skipUnless(__import__("importlib").util.find_spec("torch"), "PyTorch not installed")
 class TrainingTests(unittest.TestCase):
@@ -116,6 +138,29 @@ class TrainingTests(unittest.TestCase):
             self.assertEqual(result["best"]["val_loss"],
                              min(h["val_loss"] for h in result["history"]))
             self.assertIsNotNone(value_model.ValueModel(out))
+
+    def test_improve_promotes_only_a_model_that_wins_head_to_head(self):
+        from urban_rivals.selfplay import improve
+        saved = {k: os.environ.get(k) for k in ("UR_AGENT_VALUE", "UR_AGENT_VALUE_MODEL")}
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                write_model(Path(d) / "value_model.npz")
+                before = (Path(d) / "value_model.npz").read_bytes()
+                lines = []
+                history = improve(1, games=6, shards=2, workers=1, epochs=1, deals=2,
+                                  folder=d, log=lines.append)
+                self.assertEqual(len(history), 1)
+                self.assertTrue((Path(d) / "value_model-gen0.npz").exists())
+                self.assertTrue((Path(d) / "selfplay-gen1" / "shard-02.npz").exists())
+                live = (Path(d) / "value_model.npz").read_bytes()
+                self.assertEqual(live != before, history[0]["promoted"])
+        finally:
+            planner.plan.cache_clear()
+            for key, value in saved.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
 
 
 if __name__ == "__main__":
