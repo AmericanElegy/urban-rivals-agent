@@ -172,5 +172,59 @@ class TrainingTests(unittest.TestCase):
                     os.environ[key] = value
 
 
+class HumanOpponentTests(unittest.TestCase):
+    def setUp(self):
+        from urban_rivals import human_policy
+        self.tmp = tempfile.TemporaryDirectory()
+        self.saved = {k: os.environ.get(k) for k in ("UR_AGENT_VALUE", "UR_AGENT_VALUE_MODEL",
+                                                     "UR_AGENT_HUMAN_POLICY")}
+        policy = Path(self.tmp.name) / "human_policy.json"
+        human_policy.save(human_policy.fit([]), policy)
+        os.environ["UR_AGENT_HUMAN_POLICY"] = str(policy)
+
+    def tearDown(self):
+        planner.plan.cache_clear()
+        for key, value in self.saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+        self.tmp.cleanup()
+
+    def test_games_against_the_human_style_opponent_record_only_the_model_seat(self):
+        from urban_rivals.selfplay import HUMAN, duel, generate
+        d = Path(self.tmp.name)
+        write_model(d / "a.npz", weight_on_life_gap=8.0)
+        out = generate(4, str(d / "h.npz"), workers=1, seed=3, model=str(d / "a.npz"), opponent=HUMAN)
+        # At most 4 rounds per match and one seat: a self-play match records both.
+        self.assertTrue(0 < out["positions"] <= 16)
+        result = duel(str(d / "a.npz"), HUMAN, deals=2, workers=1)
+        self.assertTrue(0 <= result["score_a"] <= 1)
+
+    def test_improve_against_the_human_style_opponent_reports_every_yardstick(self):
+        from urban_rivals.selfplay import improve
+        d = Path(self.tmp.name) / "run"
+        d.mkdir()
+        write_model(d / "value_model.npz")
+        history = improve(1, games=6, shards=2, workers=1, epochs=1, deals=2, folder=str(d),
+                          log=lambda m: None, opponent="human")
+        self.assertEqual(history[0]["opponent"], "human")
+        for key in ("score_a", "vs_human_style", "old_model_vs_human_style"):
+            self.assertIn(key, history[0])
+        self.assertTrue((d / "vshuman-gen1" / "shard-02.npz").exists())
+
+    def test_training_reads_several_folders_and_validates_on_the_newest(self):
+        from urban_rivals.selfplay import generate
+        from urban_rivals.train_value import train
+        d = Path(self.tmp.name)
+        for name in ("old", "new"):
+            (d / name).mkdir()
+            for k in (1, 2):
+                generate(20, str(d / name / f"shard-0{k}.npz"), workers=1, seed=k)
+        out = train([str(d / "old"), str(d / "new")], str(d / "m.npz"), epochs=1)
+        self.assertTrue((d / "m.npz").exists())
+        self.assertIn("best", out)
+
+
 if __name__ == "__main__":
     unittest.main()

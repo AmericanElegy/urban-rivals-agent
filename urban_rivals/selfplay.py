@@ -73,6 +73,44 @@ def play_planned(rng: random.Random, state: State) -> tuple[list[State], float]:
 
 
 _POOL_CACHE = None
+_HUMAN = []
+HUMAN = "human"   # in place of a model path: the opponent fitted on real players' moves
+
+
+def _human_policy_path():
+    """UR_AGENT_HUMAN_POLICY (inherited by worker processes) overrides the default file."""
+    from pathlib import Path
+    from . import human_policy
+    return Path(os.environ.get("UR_AGENT_HUMAN_POLICY") or human_policy.DEFAULT_PATH)
+
+
+def human_move(rng: random.Random, state: State, side: int) -> Move:
+    """A move drawn from the human policy fitted on the videos (local/human_policy.json)."""
+    if not _HUMAN:
+        from . import human_policy
+        model = human_policy.load(_human_policy_path())
+        if model is None:
+            raise FileNotFoundError("No human policy: run `python -m urban_rivals human-policy`")
+        _HUMAN.append(model)
+    from .human_policy import sample
+    return sample(_HUMAN[0], rng, state, side)
+
+
+def play_vs_human(rng: random.Random, state: State, model_seat: int) -> tuple[list[State], float]:
+    """One match: the planner (loaded model) on `model_seat`, the human-style
+    opponent on the other. The responder sees the lead card, as in the game."""
+    seen = []
+    while not state.terminal:
+        seen.append(state)
+        lead = state.leader
+        moves = [None, None]
+        for side in (lead, 1 - lead):
+            if side == model_seat:
+                moves[side] = planned_move(rng, state, side, None if side == lead else moves[lead].card)
+            else:
+                moves[side] = human_move(rng, state, side)
+        state = resolve(state, moves[0], moves[1])
+    return seen, _final(state)
 
 
 def _use_model(model: str) -> None:
@@ -86,7 +124,7 @@ def _use_model(model: str) -> None:
 
 
 def _chunk(args):
-    seed, games, model = (*args, None)[:3]
+    seed, games, model, opponent = (*args, None, None)[:4]
     global _POOL_CACHE
     if _POOL_CACHE is None:
         _POOL_CACHE = card_pool()
@@ -98,13 +136,26 @@ def _chunk(args):
         start = State((Player(deal(rng, _POOL_CACHE), 12, 12),
                        Player(deal(rng, _POOL_CACHE), 12, 12)),
                       leader=rng.randrange(2), day=rng.random() < .5)
+        model_seat = rng.randrange(2)
         try:
-            played = play(rng, start) if model is None else play_planned(rng, start)
+            if model is None:
+                played = play(rng, start)
+            elif opponent == HUMAN:
+                played = play_vs_human(rng, start, model_seat)
+            else:
+                played = play_planned(rng, start)
         except ValueError:
             continue
         if played is None:
             continue
         positions, result = played
+        if opponent == HUMAN:
+            # Only the model's seat: the values it learns assume a human-style
+            # opponent, which a mirrored row would put on its own side.
+            for s in positions:
+                xs.append(features(s if model_seat == 0 else mirrored(s)))
+                ys.append(result if model_seat == 0 else 1 - result)
+            continue
         for s in positions:
             xs.append(features(s))
             ys.append(result)
@@ -117,14 +168,14 @@ def _chunk(args):
 
 
 def generate(games: int, out: str, workers: int | None = None, seed: int = 1,
-             model: str | None = None) -> dict:
+             model: str | None = None, opponent: str | None = None) -> dict:
     """Self-play positions. With `model`, both seats play the planner valued by
     that model instead of the simple rollout policy, so the recorded results
     reflect stronger play (one round of model-improves-model training)."""
     import numpy as np
     workers = workers or max(1, (os.cpu_count() or 2) - 1)
     per = 500 if model is None else 50
-    jobs = [(seed * 1_000_003 + i, min(per, games - i * per), model)
+    jobs = [(seed * 1_000_003 + i, min(per, games - i * per), model, opponent)
             for i in range(math.ceil(games / per))]
     started = time.time()
     xs, ys = [], []
@@ -213,7 +264,11 @@ def _duel_deal(args):
                 lead = state.leader
                 moves = [None, None]
                 for side in (lead, 1 - lead):
-                    _use_model(a if side == a_seat else b)
+                    player = a if side == a_seat else b
+                    if player == HUMAN:
+                        moves[side] = human_move(rng, state, side)
+                        continue
+                    _use_model(player)
                     moves[side] = planned_move(rng, state, side, None if side == lead else moves[lead].card)
                 state = resolve(state, moves[0], moves[1])
         except ValueError:
@@ -241,21 +296,32 @@ def duel(a: str, b: str, deals: int = 300, seed: int = 21, workers: int | None =
             "seconds": round(time.time() - started, 1), "a": a, "b": b}
 
 
-def improve(generations: int = 3, games: int = 100_000, shards: int = 10, workers: int | None = None,
-            epochs: int = 8, deals: int = 300, folder: str = "local", seed: int = 101, log=print) -> list:
+def improve(generations: int = 3, games: int = 25_000, shards: int = 5, workers: int | None = None,
+            epochs: int = 8, deals: int = 300, folder: str = "local", seed: int = 101, log=print,
+            keep: int = 1, opponent: str = "self") -> list:
     """Model-improves-model training.
 
-    Each generation: the live model plays itself (`games` matches in `shards`
-    files), a new model trains on those games only, and it replaces the live
-    model only if it beats it head-to-head on the same deals. The previous
-    live model is kept as value_model-gen<N>.npz.
+    Each generation the live model plays `games` new matches (in `shards`
+    files), either against itself (opponent="self") or against the
+    human-style opponent fitted on the videos (opponent="human"). A new model
+    trains on those games plus the previous `keep` generations' games, then is
+    tested on the same deals from both seats against:
+      - the model it would replace (head-to-head),
+      - the first model of the run (value_model-gen0, a fixed yardstick),
+      - the human-style opponent (as is the model it would replace).
+    It replaces the live model only if it wins: head-to-head for self-play,
+    against the human-style opponent (better than the old model did) for
+    opponent="human". The previous live model is kept as value_model-gen<N>.npz.
     """
     import shutil
     from pathlib import Path
     from . import value_model
     from .train_value import train
+    if opponent not in ("self", HUMAN):
+        raise ValueError("opponent must be 'self' or 'human'")
     root = Path(folder)
     live = root / value_model.DEFAULT_PATH.name
+    prefix = "selfplay" if opponent == "self" else "vshuman"
     history = []
     for g in range(1, generations + 1):
         start = time.time()
@@ -265,24 +331,41 @@ def improve(generations: int = 3, games: int = 100_000, shards: int = 10, worker
         frozen = root / f"value_model-gen{g - 1}.npz"
         if not frozen.exists():
             shutil.copyfile(live, frozen)
-        data = root / f"selfplay-gen{g}"
+        data = root / f"{prefix}-gen{g}"
         data.mkdir(parents=True, exist_ok=True)
         per = math.ceil(games / shards)
         for k in range(1, shards + 1):
             shard = data / f"shard-{k:02d}.npz"
             if not shard.exists():   # a stopped run resumes at the next shard
-                generate(per, str(shard), workers, seed * 1000 + g * 100 + k, model=str(frozen))
+                generate(per, str(shard), workers, seed * 1000 + g * 100 + k, model=str(frozen),
+                         opponent=None if opponent == "self" else HUMAN)
             log(f"gen {g} shard {k}/{shards} {time.strftime('%H:%M')}")
+        # Earlier generations' games (either kind) are kept for training; the
+        # newest folder comes last so validation is on the newest games.
+        older = [root / f"{kind}-gen{j}" for j in range(max(1, g - keep), g)
+                 for kind in ("selfplay", "vshuman") if (root / f"{kind}-gen{j}").is_dir()]
         candidate = root / f"value_model-gen{g}-candidate.npz"
-        trained = train(str(data), str(candidate), epochs)
-        log(f"gen {g} trained: best val {trained.get('best')}")
-        result = duel(str(candidate), str(frozen), deals, seed + g, workers)
-        promoted = result["score_a"] > .5
+        trained = train([str(f) for f in older] + [str(data)], str(candidate), epochs)
+        log(f"gen {g} trained on {len(older) + 1} folders: best val {trained.get('best')}")
+        test_seed = seed + g
+        result = duel(str(candidate), str(frozen), deals, test_seed, workers)
+        yardstick = root / "value_model-gen0.npz"
+        vs_first = (duel(str(candidate), str(yardstick), deals, test_seed, workers)["score_a"]
+                    if g > 1 and yardstick.exists() else None)
+        vs_human = old_vs_human = None
+        if opponent == HUMAN or _human_policy_path().exists():   # optional yardstick in self-play
+            vs_human = duel(str(candidate), HUMAN, deals, test_seed, workers)["score_a"]
+            old_vs_human = duel(str(frozen), HUMAN, deals, test_seed, workers)["score_a"]
+        if opponent == "self":
+            promoted = result["score_a"] > .5
+        else:
+            promoted = vs_human > old_vs_human
         if promoted:
             shutil.copyfile(candidate, live)
             shutil.copyfile(candidate, root / f"value_model-gen{g}.npz")
-        record = {"generation": g, **result, "promoted": promoted,
-                  "minutes": round((time.time() - start) / 60, 1)}
+        record = {"generation": g, "opponent": opponent, **result, "vs_first_model": vs_first,
+                  "vs_human_style": vs_human, "old_model_vs_human_style": old_vs_human,
+                  "promoted": promoted, "minutes": round((time.time() - start) / 60, 1)}
         log(record)
         history.append(record)
         if not promoted:

@@ -18,7 +18,7 @@ def train(data: str, out: str, epochs: int = 8, hidden: int = 256, batch: int = 
     from torch import nn
 
     from pathlib import Path
-    if Path(data).is_dir():
+    if isinstance(data, (list, tuple)) or Path(data).is_dir():
         return train_shards(data, out, epochs, hidden, batch, lr, device)
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
     loaded = np.load(data)
@@ -76,7 +76,7 @@ def train(data: str, out: str, epochs: int = 8, hidden: int = 256, batch: int = 
             "final": history[-1], "out": out}
 
 
-def train_shards(folder: str, out: str, epochs: int = 8, hidden: int = 256, batch: int = 4096,
+def train_shards(folder, out: str, epochs: int = 8, hidden: int = 256, batch: int = 4096,
                  lr: float = 2e-3, device: str | None = None) -> dict:
     """train() over a folder of self-play shards (shard-*.npz) too big to
     hold in memory together: one shard is loaded at a time, the last one is
@@ -88,7 +88,10 @@ def train_shards(folder: str, out: str, epochs: int = 8, hidden: int = 256, batc
     from torch import nn
 
     device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-    shards = sorted(Path(folder).glob("*.npz"))
+    # Several folders (e.g. earlier rounds' games kept for training): the
+    # validation shard is always the last one of the last (newest) folder.
+    folders = [folder] if isinstance(folder, (str, Path)) else list(folder)
+    shards = [s for f in folders for s in sorted(Path(f).glob("*.npz"))]
     if len(shards) < 2:
         raise ValueError(f"Need at least two shards in {folder}")
     train_shards_, val_shard = shards[:-1], shards[-1]

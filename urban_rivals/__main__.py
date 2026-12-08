@@ -29,6 +29,10 @@ def main():
     parser.add_argument("--output", default="local", help="Local canvas/receipt directory")
     parser.add_argument("--epochs", type=int, default=8, help="train-value: passes over the data")
     parser.add_argument("--generations", type=int, default=3, help="improve: model-plays-model rounds")
+    parser.add_argument("--opponent", choices=("self", "human"), default="self",
+                        help="improve: who the live model plays (itself or the human-style policy)")
+    parser.add_argument("--shards", type=int, default=5, help="improve: files per generation")
+    parser.add_argument("--keep", type=int, default=1, help="improve: earlier generations' games kept for training")
     parser.add_argument("--workers", type=int, help="selfplay: CPU processes (default: all but one)")
     parser.add_argument("--out", default=str(Path("local") / "matches.jsonl"), help="vod: rows are appended here")
     parser.add_argument("--fps", type=float, default=2.0, help="vod: frames read per second of video")
@@ -100,12 +104,13 @@ def main():
             print(json.dumps(train(data,str(Path(args.output)/"value_model-candidate.npz"),args.epochs),indent=2))
             return
         if args.command=="improve":
-            # python -m urban_rivals improve --games 100000 --generations 3
+            # python -m urban_rivals improve --games 25000 --generations 3 [--opponent human]
             # The live model plays itself; a model trained on those games
             # replaces it only if it wins head-to-head.
             from .selfplay import improve
-            history=improve(args.generations,args.games,workers=args.workers,epochs=args.epochs,
-                            folder=args.output,seed=args.seed,log=lambda m: print(m,flush=True))
+            history=improve(args.generations,args.games,args.shards,workers=args.workers,epochs=args.epochs,
+                            folder=args.output,seed=args.seed,log=lambda m: print(m,flush=True),
+                            keep=args.keep,opponent=args.opponent)
             print(json.dumps(history,indent=2))
             return
         if args.command=="arena":
