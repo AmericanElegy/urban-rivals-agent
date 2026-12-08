@@ -154,6 +154,15 @@ class TrainingTests(unittest.TestCase):
                 self.assertTrue((Path(d) / "selfplay-gen1" / "shard-02.npz").exists())
                 live = (Path(d) / "value_model.npz").read_bytes()
                 self.assertEqual(live != before, history[0]["promoted"])
+            with tempfile.TemporaryDirectory() as d:
+                # A generation promoted before the run was stopped is not redone.
+                write_model(Path(d) / "value_model.npz")
+                write_model(Path(d) / "value_model-gen1.npz")
+                lines = []
+                self.assertEqual(improve(1, games=6, shards=2, workers=1, epochs=1, deals=2,
+                                         folder=d, log=lines.append), [])
+                self.assertIn("gen 1 already done; skipping", lines)
+                self.assertFalse((Path(d) / "selfplay-gen1").exists())
         finally:
             planner.plan.cache_clear()
             for key, value in saved.items():

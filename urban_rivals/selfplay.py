@@ -259,6 +259,9 @@ def improve(generations: int = 3, games: int = 100_000, shards: int = 10, worker
     history = []
     for g in range(1, generations + 1):
         start = time.time()
+        if (root / f"value_model-gen{g}.npz").exists():   # promoted in an earlier, stopped run
+            log(f"gen {g} already done; skipping")
+            continue
         frozen = root / f"value_model-gen{g - 1}.npz"
         if not frozen.exists():
             shutil.copyfile(live, frozen)
