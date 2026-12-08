@@ -228,3 +228,21 @@ class HumanOpponentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PromotionRuleTests(unittest.TestCase):
+    """The promotion rule, checked against the real Dec 8 round results."""
+
+    def test_ties_and_regressions_are_not_promoted(self):
+        from urban_rivals.selfplay import should_promote
+        # Round 1: a clear head-to-head win is promoted.
+        self.assertTrue(should_promote("self", {"score_a": .556, "ci95": .037}))
+        # Rounds 2 and 3: statistical ties are not.
+        self.assertFalse(should_promote("self", {"score_a": .515, "ci95": .036}, .548, .764, .751))
+        self.assertFalse(should_promote("self", {"score_a": .506, "ci95": .035}, .538, .79, .801))
+        # Round 4 (human opponent): worse on every test.
+        self.assertFalse(should_promote("human", {"score_a": .441, "ci95": .035}, .477, .744, .769))
+        # Better vs the human-style opponent and not worse head-to-head.
+        self.assertTrue(should_promote("human", {"score_a": .49, "ci95": .035}, .52, .80, .77))
+        # Losing to the first model blocks promotion either way.
+        self.assertFalse(should_promote("self", {"score_a": .60, "ci95": .03}, .48))

@@ -296,6 +296,24 @@ def duel(a: str, b: str, deals: int = 300, seed: int = 21, workers: int | None =
             "seconds": round(time.time() - started, 1), "a": a, "b": b}
 
 
+def should_promote(opponent: str, result: dict, vs_first=None, vs_human=None,
+                   old_vs_human=None) -> bool:
+    """Whether a candidate replaces the live model.
+
+    A statistical tie is not enough. Self-play: the candidate must beat the
+    model it replaces with the whole 95% interval above 50%. Human opponent:
+    it must do better against the human-style opponent than the old model did
+    and not be clearly worse head-to-head. Either way it must not lose to the
+    run's first model (the fixed yardstick), when that was measured.
+    """
+    score, ci = result["score_a"], result.get("ci95") or 0.0
+    if vs_first is not None and vs_first < .5:
+        return False
+    if opponent == "self":
+        return score - ci > .5
+    return vs_human is not None and old_vs_human is not None and         vs_human > old_vs_human and score + ci >= .5
+
+
 def improve(generations: int = 3, games: int = 25_000, shards: int = 5, workers: int | None = None,
             epochs: int = 8, deals: int = 300, folder: str = "local", seed: int = 101, log=print,
             keep: int = 1, opponent: str = "self") -> list:
@@ -309,9 +327,8 @@ def improve(generations: int = 3, games: int = 25_000, shards: int = 5, workers:
       - the model it would replace (head-to-head),
       - the first model of the run (value_model-gen0, a fixed yardstick),
       - the human-style opponent (as is the model it would replace).
-    It replaces the live model only if it wins: head-to-head for self-play,
-    against the human-style opponent (better than the old model did) for
-    opponent="human". The previous live model is kept as value_model-gen<N>.npz.
+    It replaces the live model only if should_promote() says it clearly
+    improved. The previous live model is kept as value_model-gen<N>.npz.
     """
     import shutil
     from pathlib import Path
@@ -356,10 +373,7 @@ def improve(generations: int = 3, games: int = 25_000, shards: int = 5, workers:
         if opponent == HUMAN or _human_policy_path().exists():   # optional yardstick in self-play
             vs_human = duel(str(candidate), HUMAN, deals, test_seed, workers)["score_a"]
             old_vs_human = duel(str(frozen), HUMAN, deals, test_seed, workers)["score_a"]
-        if opponent == "self":
-            promoted = result["score_a"] > .5
-        else:
-            promoted = vs_human > old_vs_human
+        promoted = should_promote(opponent, result, vs_first, vs_human, old_vs_human)
         if promoted:
             shutil.copyfile(candidate, live)
             shutil.copyfile(candidate, root / f"value_model-gen{g}.npz")
