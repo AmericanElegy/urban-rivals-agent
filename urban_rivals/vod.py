@@ -163,6 +163,17 @@ class ClashTotals:
         for points, text, score in found:
             xs, ys = [p[0] for p in points], [p[1] for p in points]
             boxes.append((normalize(text), float(score), min(xs), max(xs), min(ys), max(ys)))
+        self.last_pillz = None
+        if getattr(self, "bottom_round", False):
+            # Bottom-round window: under each total "(6x4)" = attack power x
+            # pillz used (bid + 1). It counts up with the total but, unlike the
+            # big stylised total, it reads reliably. Ours is on the right.
+            found_pillz = [set(), set()]
+            for key, score, x0, x1, y0, y1 in boxes:
+                term = re.fullmatch(r"(\d{1,2})[x×](\d{1,2})", key.replace("×", "x"))
+                if term and score >= .8 and 1 <= int(term[2]) <= 30:
+                    found_pillz[0 if (x0 + x1) / 2 > W / 2 else 1].add(int(term[2]))
+            self.last_pillz = tuple(next(iter(v)) if len(v) == 1 else None for v in found_pillz)
         out = [None, None]
         heights = [None, None]     # height of each total read beside its label
         labelled = [False, False]
@@ -263,9 +274,11 @@ class ClashTotals:
         red[:int(.15 * H)] = 0
         red[int(.75 * H):] = 0
         n, _, stats, _ = cv2.connectedComponentsWithStats(red)
-        # Hearts are small and filled; the red "DEFEAT" letters are twice as tall.
+        # Hearts are small and filled; the red "DEFEAT" letters are twice as
+        # tall. The bottom-round window draws them larger (about .04 H).
+        tallest = .045 if getattr(self, "bottom_round", False) else .03
         hearts = sorted(((x, y, w, h) for x, y, w, h, area in stats[1:]
-                         if .012 * H <= h <= .03 * H and .7 <= w / h <= 1.5 and area > .4 * w * h),
+                         if .012 * H <= h <= tallest * H and .7 <= w / h <= 1.5 and area > .4 * w * h),
                         key=lambda heart: heart[1])
         if not 2 <= len(hearts) <= 6:
             return None
@@ -1217,7 +1230,30 @@ class ModernReader(ClashTotals, CanvasReader):
             if "yourturn" not in normalize(banner):
                 return None
             self.calibrate(image)
+        if self.bottom_round and allow_mid_match and getattr(self, "hud_confirmed", None):
+            return self._before_our_bet(image, previous, submitted)
         return super().board(image, previous, submitted, allow_mid_match)
+
+    def _before_our_bet(self, image, previous, submitted):
+        """Bottom-round window: our bet leaves the HUD while "YOUR TURN" is
+        still up. When the HUD read twice earlier in this round showed the
+        same lives and opponent pillz but more of ours, those are our pillz
+        before the bet (they only go down by betting within a round). More
+        than one such value: unknown, no board."""
+        values = self.read_resources(image)
+        before = {reading[1][0] for reading in self.hud_confirmed
+                  if reading[0] == (values["our_life"], values["opponent_life"])
+                  and reading[1][1] == values["opponent_pillz"] and reading[1][0] > values["our_pillz"]}
+        if not before:
+            return super().board(image, previous, submitted, True)
+        if len(before) > 1:
+            return None
+        bid_free = dict(values, our_pillz=before.pop())
+        self.read_resources = lambda image: dict(bid_free)
+        try:
+            return super().board(image, previous, submitted, True)
+        finally:
+            del self.read_resources
 
     def _after_our_lead(self, image, previous, submitted):
         """The board of a round we lead, read only once our bid is placed
@@ -1351,6 +1387,7 @@ class VodScanner:
         self.state = None
         self.candidate = None
         self.pending = None        # (result, deadline) while the end lives are unread
+        self._lives_prev = None    # last result-screen lives read (bottom-round: must repeat)
         self.match_id = uuid.uuid4().hex
         self.finished = False
         self.rounds = 0
@@ -1372,6 +1409,7 @@ class VodScanner:
         self._attack_seen = (None, None)
         self._attack_seen_at = float("-inf")
         self._attack_checked = float("-inf")
+        self.used_pillz = [None, None]     # bottom-round clash: pillz used (bid + 1), highest read
 
     def _note_hud(self, image, t) -> None:
         """Between the boards, the HUD shows pillz already moved into the bids.
@@ -1427,6 +1465,14 @@ class VodScanner:
                     self.attack[side] = last
                     self._read_at[("attack", side)] = self._attack_seen_at
         self._attack_seen, self._attack_seen_at = values, t
+        used = getattr(self.reader, "last_pillz", None) or (None, None)
+        for side in range(2):
+            # Counts up with the total, and ours (top right) often shows for
+            # one read only: the highest read stands. The rebuild still needs
+            # the engine to reproduce the lives read after the round.
+            if used[side] is not None and (self.used_pillz[side] is None or used[side] > self.used_pillz[side]):
+                self.used_pillz[side] = used[side]
+                self._read_at[("pillz", side)] = t
 
     @staticmethod
     def _outcome(us, them, result, after) -> bool:
@@ -1462,7 +1508,12 @@ class VodScanner:
             return
         last = self._last_round()
         board_lives = tuple(p.life for p in state.players)
-        if self.attack[0] is None or (end is None and not self.lives) or end == board_lives:
+        used = getattr(self, "used_pillz", [None, None])
+        # Bottom-round window: both bids read from the clash screen, and the
+        # result screen's lives, stand in for the big totals (which the
+        # count-up and the "+n" bonus overlay hide from OCR).
+        by_pillz = None not in used
+        if (self.attack[0] is None and not by_pillz) or (end is None and not self.lives) or end == board_lives:
             return
         if not last and ((self.attack[1] is None and end is None) or board_lives not in self.lives):
             return
@@ -1478,7 +1529,10 @@ class VodScanner:
                     after = resolve(state, ours, theirs, detail)
                 except ValueError:
                     continue
-                if any(self.attack[i] is not None and detail["attack"][i] != self.attack[i] for i in range(2)):
+                if by_pillz:
+                    if (ours.pillz, theirs.pillz) != (used[0] - 1, used[1] - 1):
+                        continue
+                elif any(self.attack[i] is not None and detail["attack"][i] != self.attack[i] for i in range(2)):
                     continue
                 us, them = after.players[0].life, after.players[1].life
                 if end is not None:
@@ -1545,9 +1599,12 @@ class VodScanner:
         lives = {l for l in self.lives if self._read_at.get(("lives", l), since) >= since}
         attack = [a if self._read_at.get(("attack", i), since) >= since else None
                   for i, a in enumerate(self.attack)]
+        used = [u if self._read_at.get(("pillz", i), float("-inf")) >= since else None
+                for i, u in enumerate(self.used_pillz)]
         read_at = self._read_at
         self._round_reads()
         self.lives, self.attack, self._read_at = lives, attack, read_at
+        self.used_pillz = used
         self.state = state
 
     def _skipped_once(self, board) -> bool:
@@ -1649,7 +1706,16 @@ class VodScanner:
 
     def _end_lives(self):
         read = getattr(self.reader, "result_lives", None)
-        return read() if read is not None else None
+        if read is None:
+            return None
+        lives = read()
+        if not getattr(self.reader, "bottom_round", False):
+            return lives
+        # Bottom-round window: the player rows slide in, and a half-shown
+        # "10" read "4" (Komboka 544.5 s: (0, 4) for (0, 10)). Two equal
+        # reads in a row.
+        previous, self._lives_prev = self._lives_prev, lives
+        return lives if lives is not None and lives == previous else None
 
     def _close(self, result, lives) -> None:
         """Record the match's last round (if it can be rebuilt) and its result."""
@@ -1703,7 +1769,10 @@ class VodScanner:
             self.dense = self._want_dense(image)
             if self.state is not None and not self.finished:
                 banner = self.reader.banner(image)
-                if not banner:
+                # Bottom-round window: a card-back swung over a card (the
+                # streamer hovering) spoils the board while the HUD still
+                # shows our pillz before the bet; keep those readings.
+                if not banner or (getattr(self.reader, "bottom_round", False) and "yourturn" in normalize(banner)):
                     self._note_hud(image, t)
                 # The clash screen shows "VS", "PERFECT", "KILLSHOT"... where
                 # the banner is read: only a round banner rules it out.
@@ -1720,6 +1789,7 @@ class VodScanner:
                     self.misses = 0
                     if self.state is not None and not self.finished:
                         self._last_candidate()
+                        self._lives_prev = None
                         lives = self._end_lives()
                         if lives is None and hasattr(self.reader, "result_lives"):
                             # The player rows slide in: try the next frames.
@@ -1745,7 +1815,12 @@ class VodScanner:
         fingerprint = (board.state, board.observed_card, board.spent)
         if self.candidate is None or fingerprint != self.candidate[0]:
             previous = self.candidate
-            if previous is not None and previous[2] >= 2 and _bid_moved(previous[0][0], board.state):
+            # Bottom-round window: the bet leaves our pillz while "YOUR TURN"
+            # is still up (Komboka 527.5 s), so a board read once before it
+            # is often all there is; taking the later reading made a 3-pillz
+            # bet look like an earlier Fury.
+            reads = 1 if getattr(self.reader, "bottom_round", False) else 2
+            if previous is not None and previous[2] >= reads and _bid_moved(previous[0][0], board.state):
                 # Read twice, then the same board with pillz already moved
                 # into the bet (the last round is often bid at once): the
                 # later read confirms everything else, so the first reading

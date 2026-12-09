@@ -615,9 +615,12 @@ class ScannerTests(unittest.TestCase):
             scanner.attack, scanner.lives = [16, 8], {(12, 12), (9, 5)}
             scanner._read_at = {("attack", 0): 25.0, ("attack", 1): 15.0,
                                 ("lives", (12, 12)): 15.0, ("lives", (9, 5)): 26.0}
+            scanner.used_pillz = [4, 6]
+            scanner._read_at.update({("pillz", 0): 24.0, ("pillz", 1): 12.0})
             scanner._last_candidate()
             self.assertEqual(scanner.state, after)
             self.assertEqual((scanner.attack, scanner.lives), ([16, None], {(9, 5)}))
+            self.assertEqual(scanner.used_pillz, [4, None])
 
     def test_board_read_twice_then_bid_moved_counts(self):
         from dataclasses import replace
@@ -691,6 +694,34 @@ class ScannerTests(unittest.TestCase):
         # Nothing read after the clash: nothing to check against.
         self.assertEqual(self.final_rows(state, (30, 24), set(), "victory"), [])
         self.assertEqual(self.final_rows(state, (None, 24), {(6, 0)}, "victory"), [])
+
+    def test_last_round_rebuilt_from_clash_pillz_in_the_bottom_round_window(self):
+        # Komboka 9:07: the big totals are unreadable, the "(6x4)" under them
+        # is not: pillz used = bid + 1 on each side.
+        state = State((Player(OURS, 6, 5, used=(0, 1, 2)), Player(THEIRS, 4, 2, used=(0, 1, 2))),
+                      leader=0, round=4, day=True)
+        def rows(used, lives):
+            with tempfile.TemporaryDirectory() as d:
+                out = Path(d) / "matches.jsonl"
+                scanner = VodScanner(FakeReader([]), TaggedRecorder(MatchRecorder(out), "stream.mkv"))
+                scanner.state, scanner.attack, scanner.lives = state, [None, None], set(lives)
+                scanner.used_pillz = list(used)
+                scanner._final_round("victory")
+                return [json.loads(l) for l in out.read_text().splitlines()] if out.exists() else []
+        found = rows((6, 3), {(6, 0)})
+        self.assertEqual([(r["played"], r["pillz"]) for r in found], [([3, 3], [5, 2])])
+        # The engine must still reproduce the lives read after the clash.
+        self.assertEqual(rows((6, 3), {(6, 1)}), [])
+        self.assertEqual(rows((6, None), {(6, 0)}), [])
+
+    def test_bottom_round_end_lives_need_two_equal_reads(self):
+        reader = FakeReader([])
+        reader.bottom_round = True
+        reads = iter([(0, 4), (0, 10), (0, 10)])
+        reader.result_lives = lambda: next(reads)
+        with tempfile.TemporaryDirectory() as d:
+            scanner = VodScanner(reader, TaggedRecorder(MatchRecorder(Path(d) / "m.jsonl"), "s.mkv"))
+            self.assertEqual([scanner._end_lives() for _ in range(3)], [None, None, (0, 10)])
 
     def test_last_round_of_a_draw_rebuilt_on_equal_lives(self):
         # Part 61 at 500 s: "DRAW", 4 vs 4. Here D (30) beats H (24) and
