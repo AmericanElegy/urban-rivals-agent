@@ -21,12 +21,18 @@ Local Chrome extension + Python 3.12 bridge for **Urban Rivals** WebGL matches (
    ```
 2. **Start the local bridge** (`127.0.0.1:8876`):
    ```powershell
-   .\Start-TrainingAgent.ps1 -Execute -ReusePairingToken
+   .\Start-TrainingAgent.ps1
    ```
-   Copy the token from `local\pairing-token.txt`.
+   The first time, copy the token from `local\pairing-token.txt` into the extension; it is kept between restarts (`-NewPairingToken` makes a fresh one, `-Execute` allows Auto-Play).
 3. **Load the Chrome extension**:
    - Open `chrome://extensions`, enable **Developer mode**, and click **Load unpacked** → select `browser-extension/`.
    - Open `https://www.urban-rivals.com/game/play/webgl/`, enter a match, open the extension popup, paste your pairing token, run **Calibrate Canvas** once, and start **Advisor** or **Auto-Play**.
+
+## Playing with the Advisor
+
+- Click **Start** once: the Advisor carries on from match to match (up to 4 hours) and rides out frames it cannot read.
+- When it misreads something, press **F8** or the **Flag misread** button. The last ~15 frames and what it read go to `local\flags\`; nothing is sent to the game.
+- Afterwards, `.\Session-Report.ps1` lists the matches it recorded and only the rounds and flags that need a look (`local\session-report.md`).
 
 ## Running Tests
 

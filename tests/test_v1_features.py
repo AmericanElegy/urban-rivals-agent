@@ -166,6 +166,100 @@ class LiveReadinessTests(unittest.TestCase):
         self.assertIsNone(res2["action"])
         self.assertIn("stake panel", res2["status"].lower())
 
+    def test_advisor_keeps_watching_into_the_next_match(self):
+        from urban_rivals.vision import Board, VisionSession
+
+        c1 = Card("Alpha", 7, 5, 3, "Bangers")
+        c2 = Card("Beta", 6, 4, 2, "Bangers")
+        r1 = State((Player((c1, c2), life=12, pillz=12), Player((c2, c1), life=12, pillz=12)),
+                   leader=0, round=1, day=True)
+        r2 = State((Player((c1, c2), life=12, pillz=9, used=(0,)), Player((c2, c1), life=7, pillz=8, used=(1,))),
+                   leader=0, round=2, day=True)
+
+        class Reader:
+            CENTERS = (0.22, 0.40, 0.59, 0.77)
+            screen = "board"
+            state = r1
+
+            def text(self, image, box, minimum=0.85):
+                return "VICTORY PLAY AGAIN" if self.screen == "end" else "ROUND 1/4 YOUR TURN"
+
+            def board(self, image, previous=None, submitted=None, allow_mid_match=False):
+                return Board(self.state, None, 60, ((None, None), (None, None)))
+
+        finished = []
+
+        class Recorder:
+            def round(self, *args, **kwargs):
+                pass
+
+            def finish(self, match, mode, result):
+                finished.append((match, result))
+
+        reader = Reader()
+        session = VisionSession(reader=reader, execute=False, mode="efc", advisor=True, recorder=Recorder())
+        session.step(None)
+        first_match = session.session_id
+        reader.screen = "end"
+        ended = session.step(None)
+        self.assertNotIn("stop", ended)
+        self.assertIsNone(ended["action"])
+        self.assertEqual(finished, [(first_match, "victory")])
+        self.assertIsNone(session.state)
+        reader.screen = "board"
+        self.assertIn("recommendation", session.step(None))
+        self.assertNotEqual(session.session_id, first_match)
+        # A new match seen without its predecessor's result screen also
+        # gets its own id; Auto-Play still stops at the result screen.
+        reader.state = r2
+        session.step(None)
+        second = session.session_id
+        reader.state = r1
+        session.step(None)
+        self.assertNotEqual(session.session_id, second)
+        auto = VisionSession(reader=reader, execute=False, mode="efc")
+        reader.screen = "end"
+        self.assertTrue(auto.step(None)["stop"])
+
+    def test_session_report_lists_only_what_needs_a_look(self):
+        import json, tempfile, time
+        from pathlib import Path
+        from urban_rivals.session_report import report
+
+        now = time.time()
+        rows = [{"type": "round", "match": "a" * 32, "round": r, "time": now - 600 + r, "replays": True}
+                for r in (1, 2, 3, 4)]
+        rows += [{"type": "result", "match": "a" * 32, "result": "victory", "time": now - 590},
+                 {"type": "round", "match": "b" * 32, "round": 1, "time": now - 300, "replays": False},
+                 {"type": "result", "match": "b" * 32, "result": "defeat", "time": now - 200},
+                 {"type": "round", "match": "c" * 32, "round": 1, "time": now - 100, "replays": False,
+                  "source": "video.mp4"}]
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "matches.jsonl").write_text("\n".join(json.dumps(r) for r in rows), encoding="utf-8")
+            flag = Path(d, "flags", time.strftime("%Y%m%d-%H%M%S", time.localtime(now - 250)))
+            flag.mkdir(parents=True)
+            (flag / "note.txt").write_text("their card", encoding="utf-8")
+            text = report(d, 1, now)
+        self.assertIn("2 matches", text)
+        self.assertIn("all 4 rounds: 1 of 2", text)
+        self.assertIn("round 1: engine does not replay it", text)
+        self.assertIn("missing round 2, 3, 4", text)
+        self.assertIn('"their card"', text)
+        self.assertNotIn("cccccccc", text)
+
+    def test_flag_keeps_the_last_frames_and_readings(self):
+        import tempfile
+        from PIL import Image
+        from urban_rivals.bridge import save_flag
+
+        with tempfile.TemporaryDirectory() as d:
+            frames = [(i, Image.new("RGB", (16, 9))) for i in (7, 8)]
+            folder = save_flag(d, "round 2 wrong", frames, [{"sequence": 8, "status": "Advisor: x"}])
+            self.assertEqual(sorted(f.name for f in folder.iterdir()),
+                             ["frame-0007.png", "frame-0008.png", "note.txt", "readings.jsonl"])
+            self.assertEqual((folder / "note.txt").read_text(encoding="utf-8"), "round 2 wrong")
+            self.assertEqual(folder.parent.name, "flags")
+
     def test_advisor_skips_an_unreadable_frame_but_inspect_stops(self):
         from urban_rivals.vision import Board, RecognitionError, VisionSession
 

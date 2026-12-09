@@ -1217,6 +1217,16 @@ class VisionSession:
         self._min_attempts=0
         self._fury_attempts=0
 
+    def _next_match(self):
+        """Advisor: the match is over; the next one gets its own match id."""
+        self.session_id=uuid.uuid4().hex
+        self.state=self.submitted=None
+        self._finished=False
+        self._last_recommendation=None
+        self.board_candidate=self.board_candidate_at=None
+        if hasattr(self.reader,"initial_hand"):
+            self.reader.initial_hand=None
+
     def hand_point(self,index):
         key=f"hand_{index}"
         if self.calibration and key in self.calibration:
@@ -1276,6 +1286,12 @@ class VisionSession:
             if self.recorder is not None and self.state is not None and not self._finished:
                 self._finished=True
                 self.recorder.finish(self.session_id,self.mode,"victory" if "victory" in norm else "defeat")
+            if self.advisor and not self.execute:
+                # The Advisor never clicks: it keeps watching for the next
+                # match instead of ending the run (no requeue either way).
+                if self.state is not None:
+                    self._next_match()
+                return {"status":"Advisor: match ended; waiting for the next match","action":None}
             return {"status":"Match ended; no automatic requeue", "stop":True}
         stake="confirmthestake" in norm
         if self.phase=="board":
@@ -1304,6 +1320,10 @@ class VisionSession:
                 return {"status":"Waiting for a readable YOUR TURN board", "action":None}
             if self.awaiting_round==board.state.round:
                 return {"status":"Waiting for round submission receipt", "action":None}
+            if (self.advisor and not self.execute and self.state is not None
+                    and board.state.round<self.state.round):
+                # A new match started without its result screen being read.
+                self._next_match()
             if self.execute:
                 # Compare public state, not the ticking timer or animated pixels.
                 fingerprint=(board.state,board.observed_card,board.spent)

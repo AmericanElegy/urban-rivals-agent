@@ -74,7 +74,7 @@ test("an unreachable bridge explains how to restore the local service",async()=>
   const result=await new Promise(resolve=>listener({type:"start",token:"x".repeat(43),execute:true},
     {url:"chrome-extension://test/popup.html"},resolve));
   assert.match(result.error,/Local bridge is unavailable/);
-  assert.match(result.error,/ReusePairingToken/);
+  assert.match(result.error,/keeps the same pairing token/);
 });
 
 
@@ -141,4 +141,48 @@ test("unfocused execution pauses without capturing and resumes with fresh stabil
 
 test("focus lost during recognition discards the click and stops",async()=>{
   await focusScenario({loseDuringOCR:true});
+});
+
+test("the Advisor rides out a rejected frame as a fresh run and saves a flag",async()=>{
+  let listener;
+  const url="https://www.urban-rivals.com/game/play/webgl/";
+  const tab={id:7,windowId:9,active:true,url};
+  const g={x:100,y:100,width:1000,height:562,viewportWidth:1920,viewportHeight:900};
+  const runs=[];
+  const flags=[];
+  let steps=0;
+  globalThis.chrome={
+    tabs:{query:async()=>[tab],get:async()=>tab,captureVisibleTab:async()=>"data:image/png;base64,cGl4ZWxz"},
+    windows:{get:async()=>({focused:true})},
+    scripting:{executeScript:async()=>[{result:g}]},
+    debugger:{attach:async()=>{throw new Error("Advisor must not attach input");},onDetach:{addListener:()=>{}}},
+    runtime:{getURL:path=>"chrome-extension://test/"+path,onMessage:{addListener:handler=>{listener=handler;}}}
+  };
+  globalThis.fetch=async(endpoint,options)=>{
+    if(endpoint.endsWith("/ready"))return {ok:true,json:async()=>({execute_enabled:false})};
+    if(endpoint.endsWith("/step")){
+      const frame=JSON.parse(options.body);
+      runs.push(frame.run_id);
+      steps++;
+      if(steps===1)return {ok:false,json:async()=>({error:"Unexpected canvas size/aspect ratio",stop:true})};
+      return {ok:true,json:async()=>({status:"Advisor: board read",action:null})};
+    }
+    if(endpoint.endsWith("/flag")){flags.push(JSON.parse(options.body));return {ok:true,json:async()=>({status:"Flagged: saved 3 frames"})};}
+    if(endpoint.endsWith("/stop"))return {ok:true};
+    throw new Error("Unexpected network destination");
+  };
+  await import("./worker.js?advisor-retry-test");
+  const popup={url:"chrome-extension://test/popup.html"};
+  const started=await new Promise(resolve=>listener({type:"start",token:"x".repeat(43),execute:false,advisor:true,mode:"efc"},popup,resolve));
+  assert.match(started.status,/Advisor HUD active/);
+  for(let i=0;i<400&&steps<3;i++)await new Promise(resolve=>setTimeout(resolve,20));
+  assert.ok(steps>=3,"the run carried on after the rejected frame");
+  assert.notEqual(runs[1],runs[0]);
+  listener({type:"flag"},{tab:{id:7}},()=>{});
+  listener({type:"flag"},{tab:{id:8}},()=>{});
+  for(let i=0;i<50&&!flags.length;i++)await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(flags.length,1);
+  const status=await new Promise(resolve=>listener({type:"status"},popup,resolve));
+  assert.match(status.status,/ADVISOR/);
+  await new Promise(resolve=>listener({type:"stop"},popup,resolve));
 });

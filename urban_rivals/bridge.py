@@ -80,6 +80,27 @@ def save_failure_frames(output,run_id,error,frames=None):
 
 
 RECENT_FRAMES=deque(maxlen=6)
+# For the Advisor's Flag button: the last ~15 canvases (about 15-30 s of play)
+# and what the session made of each.
+FLAG_FRAMES=deque(maxlen=15)
+FLAG_RESULTS=deque(maxlen=15)
+
+
+def save_flag(output,note="",frames=None,results=None):
+    """The player pressed Flag: keep what the Advisor saw and read just before,
+    in local/flags/<time>/, for checking after the match."""
+    frames=list(frames if frames is not None else FLAG_FRAMES)
+    results=list(results if results is not None else FLAG_RESULTS)
+    folder=Path(output)/"flags"/time.strftime("%Y%m%d-%H%M%S")
+    folder.mkdir(parents=True,exist_ok=True)
+    for sequence,image in frames:
+        image.save(folder/f"frame-{sequence:04d}.png")
+    with (folder/"readings.jsonl").open("w",encoding="utf-8") as stream:
+        for result in results:
+            stream.write(json.dumps(result)+"\n")
+    note=str(note or "")[:500]
+    (folder/"note.txt").write_text(note,encoding="utf-8")
+    return folder
 
 
 def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factory=VisionSession,reuse_token=False):
@@ -182,6 +203,9 @@ def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factor
                         stopped.add(run_id)
                         sessions.pop(run_id,None)
                     return self.send(200,{"status":"Stopped"})
+                if self.path=="/flag":
+                    folder=save_flag(output,data.get("note",""))
+                    return self.send(200,{"status":f"Flagged: saved {len(FLAG_FRAMES)} frames","folder":folder.name})
                 if self.path=="/calibrate":
                     points=save_calibration(output/"calibration.json",data)
                     return self.send(200,{"status":"Calibration saved","points":points})
@@ -244,6 +268,7 @@ def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factor
                 image=image.convert("RGB").resize((1318,744))
                 image.save(output/"latest-canvas.png")
                 RECENT_FRAMES.append((data["sequence"],image))
+                FLAG_FRAMES.append((data["sequence"],image))
                 (output/"latest-geometry.json").write_text(json.dumps(data.get("geometry")),encoding="utf-8")
                 if session.execute and data.get("focus_resumed"):
                     session.reset_stability()
@@ -256,6 +281,7 @@ def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factor
                 if elapsed>25:
                     raise RecognitionError("OCR/search exceeded the 25-second frame deadline")
                 result.update({"sequence":data["sequence"],"run_id":run_id})
+                FLAG_RESULTS.append({"time":time.time(),**result})
                 with (output/"receipts.jsonl").open("a",encoding="utf-8") as stream:
                     stream.write(json.dumps({"time":time.time(),**result})+"\n")
                 if result.get("stop"):

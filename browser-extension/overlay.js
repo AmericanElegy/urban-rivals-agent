@@ -76,6 +76,53 @@
     document.getElementById(HUD_ID)?.remove();
   }
 
+  const FLAG_ID = "ur-agent-flag-button";
+
+  // The player's own button: it tells the local bridge to keep the last
+  // frames and readings (local/flags/). It sends nothing to the game.
+  function showFlagButton() {
+    if (document.getElementById(FLAG_ID)) return;
+    const button = document.createElement("button");
+    button.id = FLAG_ID;
+    button.type = "button";
+    button.textContent = "⚑ Flag misread (F8)";
+    button.title = "Saves what the Advisor just saw, to check after the match";
+    Object.assign(button.style, {
+      position: "fixed",
+      top: "12px",
+      right: "12px",
+      zIndex: "2147483646",
+      background: "rgba(18, 22, 32, 0.90)",
+      color: "#fde68a",
+      border: "1px solid rgba(253, 230, 138, 0.7)",
+      borderRadius: "8px",
+      padding: "6px 10px",
+      fontFamily: "system-ui, -apple-system, sans-serif",
+      fontSize: "12px",
+      cursor: "pointer",
+    });
+    button.addEventListener("click", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      chrome.runtime.sendMessage({ type: "flag" }).catch(() => {});
+    });
+    document.body.appendChild(button);
+  }
+
+  function hideFlagButton() {
+    document.getElementById(FLAG_ID)?.remove();
+  }
+
+  function flagStatus(text) {
+    const button = document.getElementById(FLAG_ID);
+    if (!button) return;
+    button.textContent = text;
+    clearTimeout(button._reset);
+    button._reset = setTimeout(() => {
+      button.textContent = "⚑ Flag misread (F8)";
+    }, 3000);
+  }
+
   function startCalibration() {
     document.getElementById(CAL_ID)?.remove();
     const rect = getCanvasRect();
@@ -212,6 +259,9 @@
   window.__urAgentOverlay = {
     showRecommendation,
     hideRecommendation,
+    showFlagButton,
+    hideFlagButton,
+    flagStatus,
     startCalibration,
   };
 })();
