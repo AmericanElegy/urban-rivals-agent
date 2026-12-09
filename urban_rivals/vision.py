@@ -484,33 +484,53 @@ class CanvasReader:
     def _located_resources(self,image):
         """The browser client of Dec 2026 draws both resource pairs further
         left than the reference boxes (our life "14" starts at .734, its box
-        at .76). Find the numbers instead: ours are the last two numbers left
-        of our name in the bottom strip (pillz, then life), theirs the first
-        two right of their name in the top strip (life, then pillz). Each
-        must also read on its own in a box around it."""
-        if not hasattr(self.ocr,"tokens"):
+        at .76). Find each pair's icons by colour instead (the red heart, the
+        purple half of the pillz capsule) and read the number just right of
+        each: theirs in the top-left HUD, ours in the bottom-right one. Each
+        icon must be found exactly once."""
+        import numpy as np
+        try:
+            import cv2
+        except ImportError:
             return None
-        def numbers(strip):
-            # The pillz icon can read as a leading "0" or mark ("012", "·12"):
-            # the strip gives positions; each value is read again in its own box.
-            return [(re.sub(r"\D","",text),left) for text,left,score in self.ocr.tokens(image,strip,.8)
-                    if re.fullmatch(r"\D?\d{1,3}",text.strip())]
-        bottom=numbers((.45,.9,.8,1.0))
-        top=numbers((.12,0,.45,.09))
-        if len(bottom)<2 or len(top)<2:
+        if not hasattr(image,"convert"):
             return None
-        found={"our_pillz":(bottom[-2],(.9,1.0)),"our_life":(bottom[-1],(.9,1.0)),
-               "opponent_life":(top[0],(0,.08)),"opponent_pillz":(top[1],(0,.08))}
+        frame=np.asarray(image.convert("RGB")).astype(int)
+        if frame.ndim!=3:
+            return None
+        H,W=frame.shape[:2]
+        r,g,b=frame[...,0],frame[...,1],frame[...,2]
+        masks={"life":(r>190)&(g<70)&(b<80),"pillz":(r>120)&(b>150)&(g<90)}
+        # (side, x range, icon centre y range, number box y range)
+        rows={"opponent":((.1,.5),(.02,.055),(.005,.075)),"our":((.5,.85),(.94,.98),(.915,.99))}
         resources={}
-        for name,((text,left),(y1,y2)) in found.items():
-            box=(max(0,left-.01),y1,min(1,left+.045),y2)
-            try:
-                value=self.number(image,box)
-            except RecognitionError:
-                return None
-            if len(text)<=2 and int(text)!=value:
-                return None
-            resources[name]=value
+        for side,((x1,x2),(cy1,cy2),(ny1,ny2)) in rows.items():
+            heart=None
+            for kind,mask in masks.items():
+                part=np.zeros((H,W),np.uint8)
+                rows_=slice(max(0,int(cy1*H)-12),int(cy2*H)+12)
+                cols=slice(int(x1*W),int(x2*W))
+                part[rows_,cols]=mask[rows_,cols]
+                _,_,stats,_=cv2.connectedComponentsWithStats(part)
+                size=((12,22),(120,330)) if kind=="life" else ((5,13),(25,80))
+                icons=[(x,y,w,h) for x,y,w,h,area in stats[1:]
+                       if size[0][0]*H/744<=w<=size[0][1]*H/744 and size[0][0]*H/744<=h<=size[0][1]*H/744
+                       and size[1][0]*(H/744)**2<=area<=size[1][1]*(H/744)**2
+                       and cy1<=(y+h/2)/H<=cy2]
+                if kind=="pillz" and heart is not None:
+                    # Their capsule is right of their life, ours left of ours.
+                    gap=(lambda x: (x-heart)/W) if side=="opponent" else (lambda x: (heart-x)/W)
+                    icons=[i for i in icons if .04<=gap(i[0])<=.15]
+                if len(icons)!=1:
+                    return None
+                x,y,w,h=icons[0]
+                if kind=="life":
+                    heart=x
+                left=(x+w)/W+.002
+                try:
+                    resources[f"{side}_{kind}"]=self.number(image,(left,ny1,min(1,left+.045),ny2))
+                except RecognitionError:
+                    return None
         return resources
 
     # Our resource pair sits at fixed offsets left of our name text, which is

@@ -982,6 +982,16 @@ class BottomRoundTests(unittest.TestCase):
         self.assertEqual([c.name for c in board.state.players[1].hand], ["Bella Ld", "Moses", "Raser Ld", "Waller"])
         self.assertEqual((board.state.round, board.state.leader), (1, 1))
 
+    def test_dec_2026_browser_hud_found_from_its_icons(self):
+        # Single digits (our 9 pillz, their 6) escape a whole-strip OCR; the
+        # heart and capsule icons place each number.
+        from PIL import Image
+        from urban_rivals.vision import CanvasReader
+        reader = CanvasReader(ocr=self.ocr)
+        image = Image.open(FRAMES / "browser_dec26_single_digits.jpg").convert("RGB")
+        self.assertEqual(reader._located_resources(image),
+                         {"opponent_life": 12, "opponent_pillz": 6, "our_life": 12, "our_pillz": 9})
+
     def test_advisor_reader_keeps_the_reference_layout(self):
         from PIL import Image
         from urban_rivals.vod import AdvisorReader
