@@ -203,7 +203,7 @@ async function step(activeRun) {
     activeRun.fatal = true;
     throw new Error(activeRun.advisor ? "4-hour Advisor session limit reached" : "15-minute session limit reached");
   }
-  status = "Checking the active game tab…";
+  if (!activeRun.advisor) status = "Checking the active game tab…";
   const tab = await bounded(currentTab(activeRun, true), "Active game tab");
   if (!tab) {
     activeRun.pausedAt ??= Date.now();
@@ -218,7 +218,7 @@ async function step(activeRun) {
   activeRun.pausedAt = null;
   const g = await geometry(tab.id);
   const captured_at = Date.now() / 1000;
-  status = "Capturing visible game pixels…";
+  if (!activeRun.advisor) status = "Capturing visible game pixels…";
   const screenshot = await bounded(
     chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" }),
     "Visible-tab capture"
@@ -242,7 +242,7 @@ async function step(activeRun) {
     focus_resumed: activeRun.focusResumed === true,
   };
   activeRun.focusResumed = false;
-  status = "Reading the captured board locally…";
+  if (!activeRun.advisor) status = "Reading the captured board locally…";
   const response = await fetch(ENDPOINT + "/step", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + activeRun.token },
@@ -262,6 +262,13 @@ async function step(activeRun) {
   }
   const prefix = activeRun.execute ? "AUTO: " : activeRun.advisor ? "ADVISOR: " : "INSPECT: ";
   status = prefix + (result.status || "Reading canvas");
+  if (activeRun.advisor) {
+    // Keep the last suggestion on the popup between frames: the frame-by-frame
+    // status alone changes every couple of seconds.
+    if (result.recommendation) activeRun.lastTip = result.status;
+    else if (/match ended/i.test(result.status || "")) activeRun.lastTip = null;
+    else if (activeRun.lastTip) status = prefix + activeRun.lastTip.replace(/^Advisor:\s*/, "Last suggestion: ") + " (watching for your next turn)";
+  }
   if (result.recommendation) {
     await updateHud(tab.id, result.recommendation);
   }

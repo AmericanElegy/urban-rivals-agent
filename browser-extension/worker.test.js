@@ -165,7 +165,8 @@ test("the Advisor rides out a rejected frame as a fresh run and saves a flag",as
       runs.push(frame.run_id);
       steps++;
       if(steps===1)return {ok:false,json:async()=>({error:"Unexpected canvas size/aspect ratio",stop:true})};
-      return {ok:true,json:async()=>({status:"Advisor: board read",action:null})};
+      if(steps===2)return {ok:true,json:async()=>({status:"Advisor: Dregn Cr (4★) with 5 Pillz",recommendation:{card:"Dregn Cr"},action:null,sequence:frame.sequence,run_id:frame.run_id})};
+      return {ok:true,json:async()=>({status:"Waiting for a readable YOUR TURN board",action:null,sequence:frame.sequence,run_id:frame.run_id})};
     }
     if(endpoint.endsWith("/flag")){flags.push(JSON.parse(options.body));return {ok:true,json:async()=>({status:"Flagged: saved 3 frames"})};}
     if(endpoint.endsWith("/stop"))return {ok:true};
@@ -183,6 +184,6 @@ test("the Advisor rides out a rejected frame as a fresh run and saves a flag",as
   for(let i=0;i<50&&!flags.length;i++)await new Promise(resolve=>setImmediate(resolve));
   assert.equal(flags.length,1);
   const status=await new Promise(resolve=>listener({type:"status"},popup,resolve));
-  assert.match(status.status,/ADVISOR/);
+  assert.match(status.status,/ADVISOR: Last suggestion: Dregn Cr \(4★\) with 5 Pillz/);
   await new Promise(resolve=>listener({type:"stop"},popup,resolve));
 });
