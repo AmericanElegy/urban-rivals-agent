@@ -260,6 +260,22 @@ class LiveReadinessTests(unittest.TestCase):
             self.assertEqual((folder / "note.txt").read_text(encoding="utf-8"), "round 2 wrong")
             self.assertEqual(folder.parent.name, "flags")
 
+    def test_advisor_frames_are_kept_with_their_readings_up_to_a_limit(self):
+        import json
+        import tempfile
+        from PIL import Image
+        from urban_rivals.bridge import keep_advisor_frame
+
+        with tempfile.TemporaryDirectory() as d:
+            for sequence in range(1, 5):
+                keep_advisor_frame(d, Image.new("RGB", (16, 9)), {"status": f"s{sequence}"}, sequence, "run", limit=3)
+            folder = Path(d) / "advisor-frames"
+            frames = sorted(f.name for f in folder.glob("*.jpg"))
+            self.assertEqual([name[-9:] for name in frames], ["00002.jpg", "00003.jpg", "00004.jpg"])
+            readings = [json.loads(line) for line in (folder / "readings.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual([r["status"] for r in readings], ["s1", "s2", "s3", "s4"])
+            self.assertEqual(readings[-1]["frame"], frames[-1])
+
     def test_advisor_skips_an_unreadable_frame_but_inspect_stops(self):
         from urban_rivals.vision import Board, RecognitionError, VisionSession
 

@@ -992,6 +992,38 @@ class BottomRoundTests(unittest.TestCase):
         self.assertEqual(reader._located_resources(image),
                          {"opponent_life": 12, "opponent_pillz": 6, "our_life": 12, "our_pillz": 9})
 
+    def test_dec_2026_round_4_reads_grey_cards_and_last_rounds_winner(self):
+        # Round 4 of a live match: played cards are grey with no pill marker,
+        # the opponent's HUD is lit blue ("10", "0"), and round 3's winner
+        # (their Pam) is still in colour; our loser Moriadanov has grey stars. The engine places it: from 12 life,
+        # Pam's 5 damage leaves us 7.
+        from dataclasses import replace
+        from PIL import Image
+        from urban_rivals.vision import Catalog, UNREAD_SPEND
+        from urban_rivals.vod import AdvisorReader
+        image = Image.open(FRAMES / "browser_dec26_r4.jpg").convert("RGB")
+        reader = AdvisorReader(ocr=self.ocr, catalog=Catalog(allow_star_fallback=True))
+        self.assertEqual([[reader.grey_card(image, x, side) for x in reader.CENTERS] for side in (0, 1)],
+                         [[False, True, True, True], [False, True, True, False]])
+        self.assertEqual(reader._located_resources(image),
+                         {"opponent_life": 10, "opponent_pillz": 0, "our_life": 7, "our_pillz": 0})
+        # Hands as the round-3 board had them.
+        real = reader.played_pillz
+        reader.played_pillz = lambda image, x, side: UNREAD_SPEND if x > .3 else None
+        hands = reader.board(image, None, None, allow_mid_match=True).state
+        reader.played_pillz = real
+        previous = replace(hands, round=3, leader=1, players=(
+            replace(hands.players[0], used=(2, 3), life=12, pillz=0),
+            replace(hands.players[1], used=(1, 2), life=10, pillz=4)))
+        reader.initial_hand = tuple(p.hand for p in hands.players)
+        board = reader.board(image, previous, None, allow_mid_match=True)
+        self.assertEqual([p.used for p in board.state.players], [(1, 2, 3), (1, 2, 3)])
+        self.assertEqual((board.state.round, board.state.leader), (4, 0))
+        self.assertEqual((board.spent[0][1], board.spent[1][3]), (0, 4))
+        # Later frames of the same turn keep what was worked out.
+        again = reader.board(image, board.state, None, allow_mid_match=True)
+        self.assertEqual([p.used for p in again.state.players], [(1, 2, 3), (1, 2, 3)])
+
     def test_advisor_reader_keeps_the_reference_layout(self):
         from PIL import Image
         from urban_rivals.vod import AdvisorReader

@@ -103,6 +103,27 @@ def save_flag(output,note="",frames=None,results=None):
     return folder
 
 
+ADVISOR_FRAME_LIMIT=1500
+
+
+def keep_advisor_frame(output,capture,result,sequence,run_id,limit=ADVISOR_FRAME_LIMIT):
+    """Keep every Advisor frame (full size, as the reader saw it) with its
+    reading in local/advisor-frames/, so a missed suggestion can be replayed
+    after the match without the player pressing Flag. The oldest frames are
+    deleted past the limit (about four matches)."""
+    folder=Path(output)/"advisor-frames"
+    folder.mkdir(parents=True,exist_ok=True)
+    stamp=time.strftime("%Y%m%d-%H%M%S")
+    name=f"{stamp}-{sequence:05d}.jpg"
+    capture.save(folder/name,quality=95)
+    with (folder/"readings.jsonl").open("a",encoding="utf-8") as stream:
+        stream.write(json.dumps({"frame":name,"run_id":run_id,"time":time.time(),**result})+"\n")
+    frames=sorted(folder.glob("*.jpg"))
+    for old in frames[:max(0,len(frames)-limit)]:
+        old.unlink(missing_ok=True)
+    return folder/name
+
+
 def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factory=VisionSession,reuse_token=False):
     if host!="127.0.0.1":
         raise ValueError("Bridge must bind to 127.0.0.1")
@@ -288,6 +309,12 @@ def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factor
                     raise RecognitionError("OCR/search exceeded the 25-second frame deadline")
                 result.update({"sequence":data["sequence"],"run_id":run_id})
                 FLAG_RESULTS.append({"time":time.time(),**result})
+                if getattr(session,"advisor",False) and not session.execute:
+                    try:
+                        capture=getattr(reader,"capture",None)
+                        keep_advisor_frame(output,image if capture is None else capture,result,data["sequence"],run_id)
+                    except OSError:
+                        pass
                 with (output/"receipts.jsonl").open("a",encoding="utf-8") as stream:
                     stream.write(json.dumps({"time":time.time(),**result})+"\n")
                 if result.get("stop"):

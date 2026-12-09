@@ -2005,6 +2005,8 @@ class AdvisorReader(CanvasReader):
     board read goes through ModernReader on that fitted canvas. The fit is
     redone after `refit_after` unreadable boards in a row (a resized window).
     """
+
+    GREY_PLAYED = True
     refit_after = 6
 
     def __init__(self, ocr=None, catalog=None):

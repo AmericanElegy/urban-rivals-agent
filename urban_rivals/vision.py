@@ -31,6 +31,10 @@ def normalize(text):
     return re.sub(r"[^a-z0-9]", "", text)
 
 
+# A played card whose pillz bid is not drawn on it (see CanvasReader.grey_card).
+UNREAD_SPEND=-1
+
+
 class RecognitionError(ValueError):
     pass
 
@@ -500,7 +504,8 @@ class CanvasReader:
             return None
         H,W=frame.shape[:2]
         r,g,b=frame[...,0],frame[...,1],frame[...,2]
-        masks={"life":(r>190)&(g<70)&(b<80),"pillz":(r>120)&(b>150)&(g<90)}
+        # A heart is red, or flat blue (#2e9bff) while that side's HUD is lit.
+        masks={"life":((r>190)&(g<70)&(b<80))|((r<80)&(g>130)&(g<185)&(b>235)),"pillz":(r>120)&(b>150)&(g<90)}
         # (side, x range, icon centre y range, number box y range)
         rows={"opponent":((.1,.5),(.02,.055),(.005,.075)),"our":((.5,.85),(.94,.98),(.915,.99))}
         resources={}
@@ -516,7 +521,10 @@ class CanvasReader:
                 icons=[(x,y,w,h) for x,y,w,h,area in stats[1:]
                        if size[0][0]*H/744<=w<=size[0][1]*H/744 and size[0][0]*H/744<=h<=size[0][1]*H/744
                        and size[1][0]*(H/744)**2<=area<=size[1][1]*(H/744)**2
-                       and cy1<=(y+h/2)/H<=cy2]
+                       and cy1<=(y+h/2)/H<=cy2
+                       # A lit HUD draws its digits blue as well; they are
+                       # taller than wide, the heart is not.
+                       and (kind!="life" or h<=1.15*w)]
                 if kind=="pillz" and heart is not None:
                     # Their capsule is right of their life, ours left of ours.
                     gap=(lambda x: (x-heart)/W) if side=="opponent" else (lambda x: (heart-x)/W)
@@ -527,10 +535,16 @@ class CanvasReader:
                 if kind=="life":
                     heart=x
                 left=(x+w)/W+.002
+                box=(left,ny1,min(1,left+.045),ny2)
                 try:
-                    resources[f"{side}_{kind}"]=self.number(image,(left,ny1,min(1,left+.045),ny2))
+                    resources[f"{side}_{kind}"]=self.number(image,box)
                 except RecognitionError:
-                    return None
+                    # The digit reader misses a lit (blue) number and a lone
+                    # "0"; plain text reads them, accepted only as 1-2 digits.
+                    text=self.text(image,box,.5).strip() if hasattr(self.ocr,"text") else ""
+                    if not re.fullmatch(r"\d{1,2}",text):
+                        return None
+                    resources[f"{side}_{kind}"]=int(text)
         return resources
 
     # Our resource pair sits at fixed offsets left of our name text, which is
@@ -770,9 +784,33 @@ class CanvasReader:
         lit_text=panel.size and (panel.min(axis=2)>200).mean()>.01
         return bool(purple.sum()>=6 and yellow.sum()>=4 and bright_stars.sum()<3 and not lit_text)
 
+    # The Dec 2026 browser client draws a played card in greyscale with no
+    # pill marker; only the live Advisor reader looks for that.
+    GREY_PLAYED=False
+
+    @staticmethod
+    def grey_card(image,x,side):
+        """Played, in the Dec 2026 client: the card's stars and stat pills go
+        grey (its art can stay in colour for a while). A card in hand always
+        has at least one lit yellow star: 50+ such pixels on 1318-wide
+        frames, a played card 13 or fewer."""
+        import numpy as np
+        w,h=image.size
+        star_y=.785 if side==0 else .335
+        p=np.asarray(image.convert("RGB"))[int((star_y-.02)*h):int((star_y+.03)*h),int((x-.06)*w):int((x+.06)*w)].astype("int16")
+        if not p.size:
+            return False
+        r,g,b=p[...,0],p[...,1],p[...,2]
+        lit=((r>200)&(g>120)&(b<g*.55)).sum()*(1318/w)**2
+        return bool(lit<30)
+
     def played_pillz(self,image,x,side):
-        """Read only verified dimmed-card markers, including the free pill."""
+        """Read only verified dimmed-card markers, including the free pill.
+        A greyed card (GREY_PLAYED) is played with its bid not shown:
+        UNREAD_SPEND, worked out from the life/pillz change in board()."""
         if not self.played_marker(image,x,side):
+            if self.GREY_PLAYED and self.grey_card(image,x,side):
+                return UNREAD_SPEND
             return None
         y=.695 if side==0 else .245
         count=None
@@ -1140,7 +1178,21 @@ class CanvasReader:
         if previous is None and round_no==1 and (not (1<=life[0]<=30 and 1<=life[1]<=30) or not (0<=pillz[0]<=20 and 0<=pillz[1]<=20)):
             raise RecognitionError("Opening resources out of valid match range")
         used=tuple(tuple(i for i,n in enumerate(row) if n is not None) for row in spent)
-        if any(len(row)!=round_no-1 for row in used):
+        # The Dec 2026 client leaves the last round's winning card in colour
+        # until the next round is played: one grey card short on that side.
+        pending=[False,False]
+        if self.GREY_PLAYED and previous is not None:
+            fixed=list(used)
+            for i in range(2):
+                if len(used[i])!=round_no-2 or not set(used[i])<=set(previous.players[i].used):
+                    continue
+                if round_no==previous.round and len(previous.players[i].used)==round_no-1:
+                    # Already worked out on an earlier frame of this round.
+                    fixed[i]=tuple(previous.players[i].used)
+                elif round_no==previous.round+1 and set(used[i])==set(previous.players[i].used):
+                    pending[i]=True
+            used=tuple(fixed)
+        if any(len(row)!=round_no-1-pending[i] for i,row in enumerate(used)):
             raise RecognitionError("Played-card overlays disagree with round number")
         last=(None,None)
         running=((),())
@@ -1169,7 +1221,7 @@ class CanvasReader:
                     if previous.leader==1:
                         # The opponent's raised lead is hidden in this frame.
                         return None
-            elif round_no==previous.round+1 and (submitted or (allow_mid_match and all(len(s)==1 for s in new))):
+            elif round_no==previous.round+1 and (submitted or (allow_mid_match and all(len(s)==1 or pending[i] for i,s in enumerate(new)))):
                 leader=1-previous.leader
                 if awaiting and leader!=1:
                     raise RecognitionError("Opponent's turn but we hold the initiative")
@@ -1177,26 +1229,82 @@ class CanvasReader:
                     if allow_mid_match:
                         return None
                     raise RecognitionError("Opponent lead has not been identified")
-                if any(len(s)!=1 for s in new) or (not allow_mid_match and submitted.card not in new[0]):
+                if (any(len(s)!=1 and not pending[i] for i,s in enumerate(new))
+                        or (not allow_mid_match and submitted.card not in new[0])):
                     raise RecognitionError("Unexpected card transition")
-                our_index,op_index=(next(iter(s)) for s in new)
-                if allow_mid_match:
-                    # The Advisor never clicks, so read what was actually
-                    # played from our own dimmed card; Fury is inferred below.
-                    ours=[Move(our_index,spent[0][our_index],fury) for fury in (False,True)]
+                def cards(side):
+                    if not pending[side]:
+                        return tuple(new[side])
+                    # The winner still in colour. The opponent's lead of last
+                    # round was seen on that round's board; otherwise any card
+                    # of that hand not yet played (and not their new lead).
+                    seen=getattr(self,"_leads_seen",{}).get(previous.round)
+                    if side==1 and previous.leader==1 and seen is not None:
+                        return (seen,)
+                    return tuple(j for j in range(len(hands[side]))
+                                 if j not in used[side] and not (side==1 and j==observed))
+                def bids(side,index,strict):
+                    # A greyed card does not show its bid. First try the bids
+                    # the pillz change allows (with or without Fury), then
+                    # every bid the player could afford.
+                    if pending[side] or spent[side][index]==UNREAD_SPEND:
+                        if strict:
+                            change=previous.players[side].pillz-pillz[side]
+                            return tuple(b for b in (change,change-3) if 0<=b<=previous.players[side].pillz)
+                        return range(previous.players[side].pillz+1)
+                    return (spent[side][index],)
+                def fit(strict):
+                    found=[]
+                    for our_index in cards(0):
+                        if allow_mid_match:
+                            # The Advisor never clicks, so read what was actually
+                            # played from our own dimmed card; Fury is inferred below.
+                            ours=[Move(our_index,bid,fury) for bid in bids(0,our_index,strict) for fury in (False,True)]
+                        else:
+                            ours=[submitted]
+                        for op_index in cards(1):
+                            for our_move,fury,their_bid in ((m,f,b) for m in ours for f in (False,True) for b in bids(1,op_index,strict)):
+                                try:
+                                    after=resolve(previous,our_move,Move(op_index,their_bid,fury))
+                                except ValueError:
+                                    continue
+                                found.append((our_move.card,op_index,our_move.pillz,their_bid,after))
+                    return found
+                # The same round transition is read on every frame of a turn:
+                # the search (seconds when bids are unknown) is done once.
+                key=(previous,life,pillz,used,observed,tuple(pending),tuple(map(tuple,spent)))
+                cache=getattr(self,"_fit_cache",None)
+                if cache is not None and cache[0]==key:
+                    found=cache[1]
                 else:
-                    ours=[submitted]
+                    found=fit(True)
+                    if not any(tuple(p.life for p in a.players)==life and tuple(p.pillz for p in a.players)==pillz for *_,a in found):
+                        found=fit(False)
+                    self._fit_cache=(key,found)
                 matches=[]
                 candidates=[]
-                for our_move,fury in ((m,f) for m in ours for f in (False,True)):
-                    try:
-                        after=resolve(previous,our_move,Move(op_index,spent[1][op_index],fury))
-                    except ValueError:
-                        continue
+                fitted=set()
+                for our_card,op_card,our_bid,their_bid,after in found:
                     candidates.append(after)
                     if tuple(p.life for p in after.players)==life and tuple(p.pillz for p in after.players)==pillz:
                         matches.append(tuple(p.last_won for p in after.players))
                         running=tuple(p.effects for p in after.players)
+                        fitted.add((our_card,op_card,our_bid,their_bid))
+                if any(pending):
+                    played={(o,t) for o,t,_,_ in fitted}
+                    if len(played)!=1:
+                        raise RecognitionError("Last round's winning card is not identified yet")
+                    our_index,op_index=next(iter(played))
+                    used=tuple(tuple(sorted(set(used[i])|{(our_index,op_index)[i]})) for i in range(2))
+                    candidates=[a for o,t,_,_,a in found if (o,t)==(our_index,op_index)]
+                else:
+                    our_index,op_index=(next(iter(s)) for s in new)
+                if len(fitted)==1:
+                    # One card and bid pair fits the HUD: that is what was played.
+                    _,_,ours_bid,theirs_bid=next(iter(fitted))
+                    spent=[list(row) for row in spent]
+                    spent[0][our_index],spent[1][op_index]=ours_bid,theirs_bid
+                    spent=[tuple(row) for row in spent]
                 if not matches and candidates:
                     # Running effects (Poison, Heal, Dope...) are not drawn on the
                     # board; keep the engine's view from the no-Fury candidate.
@@ -1233,7 +1341,14 @@ class CanvasReader:
                       for i in range(2))
         state=State(players,leader,round_no,day)
         self.initial_hand=hands
-        return Board(state,observed,seconds,tuple(spent))
+        # Opponent leads seen, by round, for the next round (see `pending`).
+        if round_no==1 or getattr(self,"_leads_seen",None) is None:
+            self._leads_seen={}
+        if observed is not None:
+            self._leads_seen[round_no]=observed
+        # A bid still unknown is stored as unknown (None) for the recorder.
+        spent=tuple(tuple(None if n==UNREAD_SPEND else n for n in row) for row in spent)
+        return Board(state,observed,seconds,spent)
 
 
 class VisionSession:
