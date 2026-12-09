@@ -179,8 +179,17 @@ async function loop(activeRun) {
         await stop(error.message);
         return;
       }
-      // The bridge ended that run: carry on as a fresh one.
+      // Carry on as a fresh run; end the old one on the bridge too (a timed-out
+      // frame leaves it open there).
       status = `ADVISOR: paused (${error.message}); retrying ${failures}/${ADVISOR_RETRIES}`;
+      try {
+        await fetch(ENDPOINT + "/stop", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + activeRun.token },
+          body: JSON.stringify({ run_id: activeRun.id }),
+          signal: AbortSignal.timeout(2000),
+        });
+      } catch {}
       activeRun.id = crypto.randomUUID();
       activeRun.sequence = 0;
       await delay(3000);

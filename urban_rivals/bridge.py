@@ -219,10 +219,16 @@ def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factor
                     raise ValueError("Duplicate or out-of-order frame")
                 sequences[run_id]=data["sequence"]
                 if run_id not in sessions:
-                    if sessions:
-                        raise ValueError("Stop the previous run before starting another")
                     is_exec = execute and data["execute"]
                     is_advisor = bool(data.get("advisor", False)) and not is_exec
+                    if sessions and is_advisor and not any(getattr(s,"execute",False) for s in sessions.values()):
+                        # The extension restarted its Advisor run (a frame
+                        # timed out): the old run can never click, drop it.
+                        for old in list(sessions):
+                            stopped.add(old)
+                            sessions.pop(old,None)
+                    if sessions:
+                        raise ValueError("Stop the previous run before starting another")
                     if session_factory is VisionSession and not is_exec and not is_advisor:
                         from types import SimpleNamespace
                         sessions[run_id]=SimpleNamespace(execute=False, advisor=False)

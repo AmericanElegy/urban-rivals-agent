@@ -476,7 +476,42 @@ class CanvasReader:
                 return self._read_resources(image,shift)
             except RecognitionError:
                 continue
+        located=self._located_resources(image)
+        if located is not None:
+            return located
         raise failure
+
+    def _located_resources(self,image):
+        """The browser client of Dec 2026 draws both resource pairs further
+        left than the reference boxes (our life "14" starts at .734, its box
+        at .76). Find the numbers instead: ours are the last two numbers left
+        of our name in the bottom strip (pillz, then life), theirs the first
+        two right of their name in the top strip (life, then pillz). Each
+        must also read on its own in a box around it."""
+        if not hasattr(self.ocr,"tokens"):
+            return None
+        def numbers(strip):
+            # The pillz icon can read as a leading "0" or mark ("012", "·12"):
+            # the strip gives positions; each value is read again in its own box.
+            return [(re.sub(r"\D","",text),left) for text,left,score in self.ocr.tokens(image,strip,.8)
+                    if re.fullmatch(r"\D?\d{1,3}",text.strip())]
+        bottom=numbers((.45,.9,.8,1.0))
+        top=numbers((.12,0,.45,.09))
+        if len(bottom)<2 or len(top)<2:
+            return None
+        found={"our_pillz":(bottom[-2],(.9,1.0)),"our_life":(bottom[-1],(.9,1.0)),
+               "opponent_life":(top[0],(0,.08)),"opponent_pillz":(top[1],(0,.08))}
+        resources={}
+        for name,((text,left),(y1,y2)) in found.items():
+            box=(max(0,left-.01),y1,min(1,left+.045),y2)
+            try:
+                value=self.number(image,box)
+            except RecognitionError:
+                return None
+            if len(text)<=2 and int(text)!=value:
+                return None
+            resources[name]=value
+        return resources
 
     # Our resource pair sits at fixed offsets left of our name text, which is
     # left-aligned in its box (measured on 1318-wide canvases; both the plain

@@ -969,6 +969,19 @@ class BottomRoundTests(unittest.TestCase):
         self.assertEqual(board.state.leader, 1)
         self.assertEqual([(p.life, p.pillz) for p in board.state.players], [(14, 12), (14, 12)])
 
+    def test_advisor_reads_the_dec_2026_browser_hud(self):
+        # The user's browser, 9 Dec 2026: both resource pairs sit left of the
+        # reference boxes, and the pillz icon reads as a leading "0".
+        from PIL import Image
+        from urban_rivals.vision import Catalog
+        from urban_rivals.vod import AdvisorReader
+        image = Image.open(FRAMES / "browser_dec26_r1.jpg").convert("RGB")
+        reader = AdvisorReader(ocr=self.ocr, catalog=Catalog(allow_star_fallback=True))
+        board = reader.board(image, None, None, allow_mid_match=True)
+        self.assertEqual([(p.life, p.pillz) for p in board.state.players], [(14, 12), (14, 12)])
+        self.assertEqual([c.name for c in board.state.players[1].hand], ["Bella Ld", "Moses", "Raser Ld", "Waller"])
+        self.assertEqual((board.state.round, board.state.leader), (1, 1))
+
     def test_advisor_reader_keeps_the_reference_layout(self):
         from PIL import Image
         from urban_rivals.vod import AdvisorReader
