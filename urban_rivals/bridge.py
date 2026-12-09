@@ -204,7 +204,13 @@ def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factor
                         sessions[run_id]=SimpleNamespace(execute=False, advisor=False)
                     elif shared_ocr is not None:
                         from .vision import CanvasReader
-                        sessions[run_id]=session_factory(reader=CanvasReader(ocr=shared_ocr,catalog=shared_catalog),execute=is_exec,mode=data["mode"],advisor=is_advisor,
+                        # The Advisor never clicks: it also reads the newer
+                        # bottom-round layout. Auto-Play keeps the reference reader.
+                        if is_advisor:
+                            from .vod import AdvisorReader as reader_class
+                        else:
+                            reader_class=CanvasReader
+                        sessions[run_id]=session_factory(reader=reader_class(ocr=shared_ocr,catalog=shared_catalog),execute=is_exec,mode=data["mode"],advisor=is_advisor,
                                                           **({"calibration":load_saved_calibration(output/"calibration.json"),
                                                               "recorder":MatchRecorder(output/"matches.jsonl")}
                                                              if session_factory is VisionSession else {}))
@@ -231,6 +237,10 @@ def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factor
                 reader=getattr(session,"reader",None)
                 if reader is not None and hasattr(reader,"set_canvas_css_width"):
                     reader.set_canvas_css_width(data.get("geometry",{}).get("width",image.width))
+                if reader is not None and hasattr(reader,"capture"):
+                    # Readers of the newer layouts read small HUD digits off
+                    # the full-size capture (vod.AdvisorReader).
+                    reader.capture=image.convert("RGB")
                 image=image.convert("RGB").resize((1318,744))
                 image.save(output/"latest-canvas.png")
                 RECENT_FRAMES.append((data["sequence"],image))

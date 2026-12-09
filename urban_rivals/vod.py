@@ -1917,3 +1917,91 @@ def table(rows) -> str:
         winner = {0: "me", 1: "them", None: "?"}[row["winner"]]
         lines.append(f"{fmt(row['t']):>11} | {row['round']:>3} | {cards[0]:<26} | {cards[1]:<26} | {winner}")
     return "\n".join(lines)
+
+
+class AdvisorReader(CanvasReader):
+    """Live Advisor reader for whole-window captures (the bridge's 1318x744
+    image) that also reads the 2025-26 layout: "ROUND n" box bottom left,
+    life/pillz bars, board not at the reference position.
+
+    Until a layout is known, each frame is checked: the reference banner
+    keeps the live CanvasReader behaviour unchanged; a bottom-round frame
+    fits the board from the card names (as VOD mode does) and every later
+    board read goes through ModernReader on that fitted canvas. The fit is
+    redone after `refit_after` unreadable boards in a row (a resized window).
+    """
+    refit_after = 6
+
+    def __init__(self, ocr=None, catalog=None):
+        super().__init__(ocr, catalog)
+        self.modern = ModernReader(self.ocr, self.catalog)
+        self.layout = None        # None: unknown, "reference" or "bottom"
+        self.geometry = None
+        self._misses = 0
+        self.capture = None       # full-size capture of the frame, set by the bridge
+        self._frame_size = None
+
+    @staticmethod
+    def _bgr(image):
+        import cv2
+        import numpy as np
+        return cv2.cvtColor(np.asarray(image.convert("RGB")), cv2.COLOR_RGB2BGR)
+
+    def _canvas(self, image):
+        """The fitted canvas for a bottom-round capture, else None."""
+        if self.layout == "reference":
+            return None
+        if self.layout is None and super().round_scene(image):
+            self.layout = "reference"
+            return None
+        source = image
+        capture = self.capture
+        if (capture is not None and capture.width >= image.width
+                and abs(capture.width / capture.height - image.width / image.height) < .02):
+            source = capture
+        frame = self._bgr(source)
+        if self.geometry is not None and self._frame_size != frame.shape[:2]:
+            self.geometry = None
+        self._frame_size = frame.shape[:2]
+        if self.geometry is None:
+            geometry = locate_canvas(frame, self.ocr)
+            if geometry is None:
+                return None
+            self.modern.frame = frame
+            self.modern.bottom_round = None
+            canvas = crop_canvas(frame, geometry)
+            if not self.modern.banner(canvas) or not self.modern.bottom_round:
+                return None
+            self.geometry, self.layout = geometry, "bottom"
+            self.modern.calibrated = False
+        self.modern.frame = frame
+        return crop_canvas(frame, self.geometry)
+
+    def round_scene(self, image):
+        canvas = self._canvas(image)
+        if canvas is None:
+            return self.layout != "bottom" and super().round_scene(image)
+        return "yourturn" in normalize(self.modern.banner(canvas))
+
+    def board(self, image, previous=None, submitted=None, allow_mid_match=False):
+        canvas = self._canvas(image)
+        if canvas is None:
+            if self.layout == "bottom":
+                return None
+            return super().board(image, previous, submitted, allow_mid_match)
+        try:
+            board = self.modern.board(canvas, previous, submitted, allow_mid_match)
+        except RecognitionError:
+            self._miss()
+            raise
+        if board is None:
+            self._miss()
+        else:
+            self._misses = 0
+        return board
+
+    def _miss(self):
+        self._misses += 1
+        if self._misses >= self.refit_after:
+            self.geometry = None
+            self._misses = 0

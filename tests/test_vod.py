@@ -920,3 +920,29 @@ class BottomRoundTests(unittest.TestCase):
         reader, image = self.reader("sapphire_r2_ld_title.jpg")
         self.assertEqual(reader.banner(image), "ROUND 2/4 YOUR TURN")
         self.assertEqual(normalize(reader.card_name(image, reader.CENTERS[1], .54, 0)), "eeokld")
+
+    def test_advisor_reader_on_a_bridge_capture(self):
+        """The bridge hands the Advisor a 1318x744 image plus the full-size
+        capture; the bottom-round layout is found and read from them."""
+        from PIL import Image
+        from urban_rivals.vision import Catalog
+        from urban_rivals.vod import AdvisorReader
+        reader = AdvisorReader(self.ocr, Catalog(allow_star_fallback=True))
+        frame = load("sapphire_r1_lead.jpg")
+        capture = Image.fromarray(frame[:, :, ::-1].copy())
+        reader.capture = capture
+        image = capture.resize((1318, 744))
+        self.assertTrue(reader.round_scene(image))
+        self.assertEqual(reader.layout, "bottom")
+        board = reader.board(image, None, None, True)
+        self.assertEqual(board.state.leader, 1)
+        self.assertEqual([(p.life, p.pillz) for p in board.state.players], [(14, 12), (14, 12)])
+
+    def test_advisor_reader_keeps_the_reference_layout(self):
+        from PIL import Image
+        from urban_rivals.vod import AdvisorReader
+        reader = AdvisorReader(self.ocr)
+        image = Image.open(FRAMES / "advisor_round1.png").convert("RGB").resize((1318, 744))
+        self.assertTrue(reader.round_scene(image))
+        self.assertEqual(reader.layout, "reference")
+        self.assertIsNone(reader.geometry)
