@@ -420,6 +420,8 @@ class Board:
 class CanvasReader:
     CENTERS=(.221,.406,.591,.776)
     SELECTED_DROP=.017
+    # (name, overlay, stats, stars) y of our row, then the opponent's.
+    CARD_ROWS=((.54,.65,.80,.785),(.09,.20,.35,.335))
     PANEL_ATTACK=(.55,.55,.635,.64)
     PANEL_DAMAGE=(.74,.55,.815,.64)
     RESOURCE_BOXES=(
@@ -981,7 +983,7 @@ class CanvasReader:
         hands=[]
         spent=[]
         raised_titles={}
-        for side, (name_y,overlay_y,stat_y,star_y) in enumerate(((.54,.65,.80,.785),(.09,.20,.35,.335))):
+        for side, (name_y,overlay_y,stat_y,star_y) in enumerate(self.CARD_ROWS):
             hand=[]
             used=[]
             for i,x in enumerate(self.CENTERS):

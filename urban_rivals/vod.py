@@ -725,12 +725,28 @@ def top_banner_geometry(found, shape):
     return names_geometry(found, guess)
 
 
+def bottom_round_geometry(found, shape):
+    """Board geometry for windows with a "ROUND n" box in the bottom-left
+    corner, "YOUR TURN" bottom centre and life/pillz in bars at the top and
+    bottom (WMDSapphire, 2025-26 client): fitted from the card names, the
+    board centred, rows split at 37% of the height."""
+    height, width = shape[:2]
+    if not any(float(score) >= .8 and re.fullmatch(r"ROUND\s*[1-4]?", text.strip(), re.I)
+               and max(p[0] for p in points) < .2 * width and min(p[1] for p in points) > .8 * height
+               for points, text, score in found):
+        return None
+    scale = height / 835
+    centre = (BANNER_ROUND_LEFT + BANNER_TIMER_RIGHT) / 2
+    guess = (width / 2 - centre * scale, .37 * height - BANNER_CY * scale, scale)
+    return names_geometry(found, guess)
+
+
 def locate_canvas(frame, ocr):
     """Board geometry in a BGR frame of the newer client, or None."""
     found = _full_ocr(ocr, frame)
     banner = banner_geometry(found)
     if banner is None:
-        return top_banner_geometry(found, frame.shape)
+        return top_banner_geometry(found, frame.shape) or bottom_round_geometry(found, frame.shape)
     names = names_geometry(found, banner)
     if names is not None and abs(names[2] / banner[2] - 1) > .04:
         return names
@@ -887,6 +903,7 @@ class ModernReader(ClashTotals, CanvasReader):
         self.frame = None          # the whole video frame (BGR), set by VodScanner
         self.frame_hud = False     # life/pillz read from the frame, not the canvas
         self.top_banner = None     # banner at the top of the frame (parts 53-56); None: not known yet
+        self.bottom_round = None   # "ROUND n" box bottom left (WMDSapphire); None: not known yet
 
     def day(self, image):
         """The newer client shows the game clock top right with a yellow sun
@@ -929,6 +946,113 @@ class ModernReader(ClashTotals, CanvasReader):
         self._top_cache = (self.frame, found)
         return found
 
+    # Bottom-round window (frame fractions): the round box, its clock, the
+    # turn label, and the life/pillz numbers in the two bars.
+    BOTTOM_ROUND = (0, .845, .2, .91)
+    BOTTOM_CLOCK = (.07, .905, .14, .95)
+    BOTTOM_TURN = (.25, .9, .56, .955)
+    BOTTOM_HUD = {"opponent_life": (.284, .058, .322, .096), "opponent_pillz": (.488, .058, .53, .096),
+                  "our_pillz": (.497, .906, .54, .946), "our_life": (.66, .906, .697, .946)}
+
+    def _bottom(self):
+        """(banner text, seconds) for windows with the round box bottom left
+        (cached per frame)."""
+        import cv2
+        from PIL import Image
+        cached = getattr(self, "_bottom_cache", None)
+        if cached is not None and cached[0] is self.frame:
+            return cached[1]
+        found = ("", None)
+        if self.frame is not None:
+            image = Image.fromarray(cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB))
+            text = self.text(image, self.BOTTOM_ROUND, .7)
+            shown = re.search(r"ROUND\s*([1-4])(?!\d)", text, re.I)
+            if re.search(r"ROUND", text, re.I) and not shown:
+                # The lone yellow digit is often missed or read as a letter by
+                # text OCR; the digit reader must agree on two box sizes.
+                digits = set()
+                for box in ((.112, .862, .14, .91), (.108, .858, .145, .915)):
+                    try:
+                        digits.add(self.ocr.number(image, box, palette="yellow"))
+                    except RecognitionError:
+                        digits.add(None)
+                value = digits.pop() if len(digits) == 1 else None
+                shown = re.fullmatch(r"([1-4])", value) if value else None
+            turn = normalize(self.text(image, self.BOTTOM_TURN, .7))
+            label = ("OPPONENT'S TURN" if "opponentsturn" in turn else "YOUR TURN" if "yourturn" in turn else "")
+            if shown and label:
+                clock = parse_timer(self.precise_text(image, self.BOTTOM_CLOCK, .7))
+                if clock is None:
+                    clock = self._bottom_clock(image)
+                found = (f"ROUND {shown[1]}/4 {label}", clock)
+        self._bottom_cache = (self.frame, found)
+        return found
+
+    @property
+    def CARD_ROWS(self):
+        # Bottom-round window: the opponent's stars and stats sit about 1% of
+        # the height lower than in the reference layout.
+        if self.bottom_round:
+            return ((.54, .65, .80, .785), (.09, .20, .358, .347))
+        return CanvasReader.CARD_ROWS
+
+    def opponent_lead(self, image, hands, used, raised_titles):
+        """Bottom-round window: a revealed lead has no white disc; it is
+        drawn enlarged with its title raised (centre about .113 of the
+        height, resting titles about .129). Its own name must be read there."""
+        if not self.bottom_round:
+            return super().opponent_lead(image, hands, used, raised_titles)
+        import difflib
+        lifted = []
+        for i, x in enumerate(self.CENTERS):
+            if i in used[1]:
+                continue
+            name = normalize(hands[1][i].name)
+            for text, _, _, cy in self.ocr.locate(image, (x - .08, .07, x + .1, .16), .7):
+                if cy < .121 and difflib.SequenceMatcher(None, normalize(text), name).ratio() >= .8:
+                    lifted.append(i)
+                    break
+        return lifted
+
+    def card_name(self, image, x, y, side, minimum=.8):
+        name = super().card_name(image, x, y, side, minimum)
+        star_catalog = getattr(self.catalog, "star_catalog", None)
+        if self.bottom_round and (not name.strip() or (star_catalog is not None
+                                                       and star_catalog.resolve(name) is None)):
+            # Bottom-round window: the tall title box (clan icon, art) can hide
+            # a white title on a purple Ld band from the detector; read the
+            # band alone.
+            for dy in (0, .004, -.004, .008, -.008):
+                band = self.title(image, (x - .03, y - .012 + dy, x + .07, y + .03 + dy), minimum)
+                if band.strip() and (star_catalog is None or star_catalog.resolve(band) is not None):
+                    return band
+        return name
+
+    def _bottom_clock(self, image):
+        """Seconds on the bottom-round clock, else None. Text OCR misreads
+        this small yellow digital font ("01:49" -> "6h-10"), so try the
+        yellow strokes alone, black on white and enlarged, then the digit
+        reader on minutes and seconds. A digit may still be off (4 -> 1);
+        VOD reading only needs to know that a turn clock is showing."""
+        import numpy as np
+        from PIL import Image, ImageOps
+        W, H = image.size
+        x0, y0, x1, y1 = (.075, .905, .135, .95)
+        pixels = np.asarray(image.crop((int(x0 * W), int(y0 * H), int(x1 * W), int(y1 * H)))).astype(int)
+        yellow = (pixels[..., 0] > 150) & (pixels[..., 1] > 110) & (pixels[..., 2] < 120)
+        strokes = Image.fromarray(np.where(yellow, 0, 255).astype("uint8")).convert("RGB")
+        strokes = ImageOps.expand(strokes.resize((strokes.width * 3, strokes.height * 3), Image.LANCZOS), 20, fill="white")
+        text = "".join(t for t, _, _ in self.ocr.tokens(strokes, (0, 0, 1, 1), .5))
+        clock = parse_timer(re.sub(r"[.,;]", ":", text).replace("O", "0"))
+        if clock is not None:
+            return clock
+        try:
+            minutes, secs = (self.ocr.number(image, box, palette="yellow")
+                             for box in ((.083, .908, .1015, .946), (.1025, .908, .124, .946)))
+            return parse_timer(f"{minutes}:{secs}")
+        except RecognitionError:
+            return None
+
     def _frame_resources(self):
         """Life/pillz read off the whole frame (see frame_hud_boxes): the
         digit reader, steady when nudged, and the text vote where it has a
@@ -938,7 +1062,7 @@ class ModernReader(ClashTotals, CanvasReader):
         if self.frame is None:
             raise RecognitionError("No frame for the HUD")
         bar = bool(self.top_banner)
-        boxes = frame_hud_boxes(self.frame, bar=bar)
+        boxes = dict(self.BOTTOM_HUD) if self.bottom_round else frame_hud_boxes(self.frame, bar=bar)
         if boxes is None:
             raise RecognitionError("HUD icons not found")
         image = Image.fromarray(cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB))
@@ -994,7 +1118,7 @@ class ModernReader(ClashTotals, CanvasReader):
 
     def calibrate(self, image):
         self.frame_hud = False
-        if self.top_banner:
+        if self.top_banner or self.bottom_round:
             # This window keeps the HUD at the frame's edges.
             self._frame_resources()
             self.frame_hud = True
@@ -1035,6 +1159,8 @@ class ModernReader(ClashTotals, CanvasReader):
     def turn_seconds(self, image):
         if self.top_banner:
             return self._top()[1]
+        if self.bottom_round:
+            return self._bottom()[1]
         # The banner stays centred on the window while the board can sit off
         # centre (part 61), so take the clock from the wide banner read.
         clock = re.search(r"\d\d:\d\d", self.banner(image))
@@ -1052,6 +1178,8 @@ class ModernReader(ClashTotals, CanvasReader):
             return cached[1]
         if self.top_banner:
             text = self._top()[0]
+        elif self.bottom_round:
+            text = self._bottom()[0]
         else:
             text = self.text(image, (.20, .46, .80, .55), .8)
             # Only the full "ROUND n/4" banner: the top-banner window also
@@ -1061,6 +1189,9 @@ class ModernReader(ClashTotals, CanvasReader):
             elif self.top_banner is None and self._top()[0]:
                 self.top_banner = True
                 text = self._top()[0]
+            elif self.bottom_round is None and self._bottom()[0]:
+                self.bottom_round = True
+                text = self._bottom()[0]
         self._banner_cache = (image, text)
         return text
 

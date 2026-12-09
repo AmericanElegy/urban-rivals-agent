@@ -877,3 +877,46 @@ class ScannerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(rapidocr_available(), "needs local OCR model")
+class BottomRoundTests(unittest.TestCase):
+    """sapphire_*.jpg: 1920x1080 frames from a WMDSapphire video (2025-26
+    client): "ROUND n" box bottom left, "YOUR TURN" bottom centre, life and
+    pillz in bars, no selection disc on a revealed lead. r1_lead: round 1,
+    the opponent's Dark Nunavik raised; r2_ld_title: round 2 with a purple
+    Ld title band (Eeok Ld) in our hand."""
+
+    @classmethod
+    def setUpClass(cls):
+        from urban_rivals.vision import LocalOCR
+        cls.ocr = LocalOCR()
+
+    def reader(self, name):
+        from urban_rivals.vod import ModernReader, locate_canvas
+        frame = load(name)
+        geometry = locate_canvas(frame, self.ocr)
+        self.assertIsNotNone(geometry)
+        reader = ModernReader(self.ocr)
+        reader.frame = frame
+        return reader, crop_canvas(frame, geometry)
+
+    def test_round_one_board_with_raised_lead(self):
+        reader, image = self.reader("sapphire_r1_lead.jpg")
+        self.assertEqual(reader.banner(image), "ROUND 1/4 YOUR TURN")
+        self.assertTrue(reader.bottom_round)
+        self.assertIsNotNone(reader.turn_seconds(image))
+        reader.calibrate(image)
+        self.assertEqual(reader.read_resources(image),
+                         {"opponent_life": 14, "opponent_pillz": 12, "our_pillz": 12, "our_life": 14})
+        board = reader.board(image, None, None, True)
+        ours, theirs = board.state.players
+        self.assertEqual([c.name for c in ours.hand], ["Betul", "Eeok Ld", "Kupanda Cr", "Pulp Ld"])
+        self.assertEqual([c.name for c in theirs.hand], ["Leander", "Marina", "Saki", "Dark Nunavik"])
+        self.assertEqual(board.state.leader, 1)     # the raised Dark Nunavik is their lead
+
+    def test_ld_title_band(self):
+        from urban_rivals.vision import normalize
+        reader, image = self.reader("sapphire_r2_ld_title.jpg")
+        self.assertEqual(reader.banner(image), "ROUND 2/4 YOUR TURN")
+        self.assertEqual(normalize(reader.card_name(image, reader.CENTERS[1], .54, 0)), "eeokld")
