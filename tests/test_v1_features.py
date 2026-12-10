@@ -325,5 +325,34 @@ class LiveReadinessTests(unittest.TestCase):
             self.assertFalse(rec.fury)
 
 
+class RememberedOcrTests(unittest.TestCase):
+    def test_unchanged_regions_are_not_read_twice(self):
+        import numpy as np
+        from types import SimpleNamespace
+        from urban_rivals.vision import _RememberedOCR
+
+        class Model:
+            text_det = SimpleNamespace(limit_side_len=192, limit_type="min")
+            calls = 0
+
+            def __call__(self, pixels, **options):
+                Model.calls += 1
+                return ([(None, f"read {Model.calls}", 1.0)], None)
+
+        ocr = _RememberedOCR(Model())
+        crop = np.full((20, 40, 3), 30, np.uint8)
+        crop[5:15, 10:30] = 230                      # white text on dark
+        first = ocr(crop)
+        self.assertIs(ocr(crop.copy()), first)        # the same pixels
+        noisy = crop.copy(); noisy[::3, ::2] += 6     # capture noise
+        self.assertIs(ocr(noisy), first)
+        changed = crop.copy(); changed[5:15, 20:30] = 30   # part of the text gone
+        self.assertIsNot(ocr(changed), first)
+        self.assertIsNot(ocr(crop, use_det=False), first)  # other options read afresh
+        Model.text_det.limit_side_len = 736
+        self.assertIsNot(ocr(crop), first)                 # other detector settings too
+        self.assertEqual(Model.calls, 4)
+
+
 if __name__ == "__main__":
     unittest.main()

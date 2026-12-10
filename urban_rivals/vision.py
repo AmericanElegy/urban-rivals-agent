@@ -39,6 +39,55 @@ class RecognitionError(ValueError):
     pass
 
 
+class _RememberedOCR:
+    """The OCR model, answering again from memory for pixels it has already read.
+
+    A live board repeats itself frame after frame: card names, levels and
+    numbers do not change while the player thinks, and re-reading them was
+    most of each frame's time. Captures of an unchanged region still differ
+    by a few levels here and there, so a region also counts as seen when no
+    pixel moved by more than NOISE (a changed digit or name moves hundreds).
+    The detector settings are part of the key, so a changed setting reads afresh.
+    """
+    LIMIT=2048
+    RECENT=12    # crops kept per shape for the near-match test
+    NOISE=24
+
+    def __init__(self,model):
+        from collections import OrderedDict
+        self._model=model
+        self._seen=OrderedDict()
+        self._recent={}
+
+    def __getattr__(self,name):
+        return getattr(self._model,name)
+
+    def __call__(self,pixels,**options):
+        import hashlib
+        import numpy as np
+        pixels=np.ascontiguousarray(pixels)
+        detector=self._model.text_det
+        setting=(pixels.shape,str(pixels.dtype),tuple(sorted(options.items())),
+                 detector.limit_side_len,getattr(detector,"limit_type",None))
+        key=(hashlib.blake2b(pixels.tobytes(),digest_size=16).digest(),setting)
+        if key in self._seen:
+            self._seen.move_to_end(key)
+            return self._seen[key]
+        recent=self._recent.setdefault(setting,[])
+        for seen,answer in recent:
+            if int(np.abs(seen.astype(np.int16)-pixels).max())<=self.NOISE:
+                return answer
+        answer=self._model(pixels,**options)
+        self._seen[key]=answer
+        if len(self._seen)>self.LIMIT:
+            self._seen.popitem(last=False)
+        recent.insert(0,(pixels.copy(),answer))
+        del recent[self.RECENT:]
+        if len(self._recent)>self.LIMIT:
+            self._recent.pop(next(iter(self._recent)))
+        return answer
+
+
 class LocalOCR:
     def __init__(self):
         import os
@@ -51,7 +100,7 @@ class LocalOCR:
             # Windows does not search; onnxruntime loads them from there.
             import onnxruntime
             getattr(onnxruntime,"preload_dlls",lambda:None)()
-        self.model = RapidOCR(det_use_cuda=cuda, cls_use_cuda=cuda, rec_use_cuda=cuda, intra_op_num_threads=2, inter_op_num_threads=1, det_limit_type="min", det_limit_side_len=192)
+        self.model = _RememberedOCR(RapidOCR(det_use_cuda=cuda, cls_use_cuda=cuda, rec_use_cuda=cuda, intra_op_num_threads=2, inter_op_num_threads=1, det_limit_type="min", det_limit_side_len=192))
 
     def text(self, image, box, minimum=.85, first_line=False, detail=False):
         import numpy as np
