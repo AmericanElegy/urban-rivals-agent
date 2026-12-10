@@ -1007,6 +1007,22 @@ class BottomRoundTests(unittest.TestCase):
         self.assertEqual(reader.read_resources(image), expected)
         self.assertEqual(tried, [])
 
+    def test_dec_2026_green_lit_hud_and_blue_starred_cards(self):
+        # Live, 10 Dec 2026. Their HUD lit green (heart and digits; the lone
+        # "7" reads only whitened); and a card in hand with blue stars
+        # (Mighty Kyrioz) is not a played grey card.
+        from PIL import Image
+        from urban_rivals.vision import CanvasReader
+        reader = CanvasReader(ocr=self.ocr)
+        green = Image.open(FRAMES / "browser_dec26_green_hud.jpg").convert("RGB")
+        self.assertEqual(reader._located_resources(green),
+                         {"opponent_life": 14, "opponent_pillz": 7, "our_life": 10, "our_pillz": 8})
+        self.assertEqual([[reader.grey_card(green, x, side) for x in reader.CENTERS] for side in (0, 1)],
+                         [[True, False, False, True], [True, False, False, True]])
+        blue = Image.open(FRAMES / "browser_dec26_blue_stars.jpg").convert("RGB")
+        self.assertEqual([[reader.grey_card(blue, x, side) for x in reader.CENTERS] for side in (0, 1)],
+                         [[False] * 4, [False] * 4])
+
     def test_dec_2026_round_4_reads_grey_cards_and_last_rounds_winner(self):
         # Round 4 of a live match: played cards are grey with no pill marker,
         # the opponent's HUD is lit blue ("10", "0"), and round 3's winner

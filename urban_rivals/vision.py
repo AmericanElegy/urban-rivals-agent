@@ -541,6 +541,18 @@ class CanvasReader:
             return located
         raise failure
 
+    @staticmethod
+    def _whiten_lit(frame):
+        """The frame with lit HUD colours (green or blue) drawn white and
+        everything else darkened, for numbers the digit reader misses."""
+        import numpy as np
+        from PIL import Image
+        r,g,b=frame[...,0],frame[...,1],frame[...,2]
+        lit=((g>150)&(r<150)&(b<120))|((r<80)&(g>130)&(g<185)&(b>235))
+        out=(frame*.3).astype(np.uint8)
+        out[lit]=255
+        return Image.fromarray(out)
+
     def _located_resources(self,image):
         """The browser client of Dec 2026 draws both resource pairs further
         left than the reference boxes (our life "14" starts at .734, its box
@@ -560,11 +572,15 @@ class CanvasReader:
             return None
         H,W=frame.shape[:2]
         r,g,b=frame[...,0],frame[...,1],frame[...,2]
-        # A heart is red, or flat blue (#2e9bff) while that side's HUD is lit.
-        masks={"life":((r>190)&(g<70)&(b<80))|((r<80)&(g>130)&(g<185)&(b>235)),"pillz":(r>120)&(b>150)&(g<90)}
+        # A heart is red, or flat blue (#2e9bff) or green (~#3fee20) while
+        # that side's HUD is lit; a green-lit capsule is all green.
+        lit_green=(g>190)&(r<120)&(b<90)
+        masks={"life":((r>190)&(g<70)&(b<80))|((r<80)&(g>130)&(g<185)&(b>235))|lit_green,
+               "pillz":((r>120)&(b>150)&(g<90))|lit_green}
         # (side, x range, icon centre y range, number box y range)
         rows={"opponent":((.1,.5),(.02,.055),(.005,.075)),"our":((.5,.85),(.94,.98),(.915,.99))}
         resources={}
+        whitened=None
         for side,((x1,x2),(cy1,cy2),(ny1,ny2)) in rows.items():
             heart=None
             for kind,mask in masks.items():
@@ -573,14 +589,15 @@ class CanvasReader:
                 cols=slice(int(x1*W),int(x2*W))
                 part[rows_,cols]=mask[rows_,cols]
                 _,_,stats,_=cv2.connectedComponentsWithStats(part)
-                size=((12,22),(120,330)) if kind=="life" else ((5,13),(25,80))
+                size=((12,22),(120,330)) if kind=="life" else ((5,13),(25,110))
                 icons=[(x,y,w,h) for x,y,w,h,area in stats[1:]
                        if size[0][0]*H/744<=w<=size[0][1]*H/744 and size[0][0]*H/744<=h<=size[0][1]*H/744
                        and size[1][0]*(H/744)**2<=area<=size[1][1]*(H/744)**2
                        and cy1<=(y+h/2)/H<=cy2
-                       # A lit HUD draws its digits blue as well; they are
-                       # taller than wide, the heart is not.
-                       and (kind!="life" or h<=1.15*w)]
+                       # A lit HUD draws its digits in the same colour; they
+                       # are taller than wide and hollow, the heart is not
+                       # (hearts fill .71-.77 of their box, digits .38-.56).
+                       and (kind!="life" or (h<=1.15*w and area>=.62*w*h))]
                 if kind=="pillz" and heart is not None:
                     # Their capsule is right of their life, ours left of ours.
                     gap=(lambda x: (x-heart)/W) if side=="opponent" else (lambda x: (heart-x)/W)
@@ -599,7 +616,15 @@ class CanvasReader:
                     # "0"; plain text reads them, accepted only as 1-2 digits.
                     text=self.text(image,box,.5).strip() if hasattr(self.ocr,"text") else ""
                     if not re.fullmatch(r"\d{1,2}",text):
-                        return None
+                        # A lone green-lit digit ("7") escapes both: read it
+                        # again drawn white on a darkened HUD.
+                        if whitened is None:
+                            whitened=self._whiten_lit(frame)
+                        try:
+                            resources[f"{side}_{kind}"]=self.number(whitened,box)
+                            continue
+                        except RecognitionError:
+                            return None
                     resources[f"{side}_{kind}"]=int(text)
         return resources
 
@@ -848,8 +873,9 @@ class CanvasReader:
     def grey_card(image,x,side):
         """Played, in the Dec 2026 client: the card's stars and stat pills go
         grey (its art can stay in colour for a while). A card in hand always
-        has at least one lit yellow star: 50+ such pixels on 1318-wide
-        frames, a played card 13 or fewer."""
+        has at least one lit star, yellow or (on some cards) blue, and blue
+        stat icons: 50+ such pixels on 1318-wide frames, a played card 13 or
+        fewer."""
         import numpy as np
         w,h=image.size
         star_y=.785 if side==0 else .335
@@ -857,7 +883,7 @@ class CanvasReader:
         if not p.size:
             return False
         r,g,b=p[...,0],p[...,1],p[...,2]
-        lit=((r>200)&(g>120)&(b<g*.55)).sum()*(1318/w)**2
+        lit=(((r>200)&(g>120)&(b<g*.55))|((b>190)&(b-r>45)&(g>140))).sum()*(1318/w)**2
         return bool(lit<30)
 
     def played_pillz(self,image,x,side):
