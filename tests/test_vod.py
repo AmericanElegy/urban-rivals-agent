@@ -1019,6 +1019,16 @@ class BottomRoundTests(unittest.TestCase):
                          {"opponent_life": 14, "opponent_pillz": 7, "our_life": 10, "our_pillz": 8})
         self.assertEqual([[reader.grey_card(green, x, side) for x in reader.CENTERS] for side in (0, 1)],
                          [[True, False, False, True], [True, False, False, True]])
+        # Joining here (round 3), the green HUD is the only sign of the drain:
+        # our played Moriadanov is the one card that could have put it there.
+        from urban_rivals.vision import Catalog
+        from urban_rivals.vod import AdvisorReader
+        advisor = AdvisorReader(ocr=self.ocr, catalog=Catalog(allow_star_fallback=True))
+        state = advisor.board(green, None, None, allow_mid_match=True).state
+        self.assertEqual(state.players[0].effects, ())
+        (drain,) = state.players[1].effects
+        self.assertEqual((drain.kind, drain.life, drain.pillz, drain.minimum, drain.owner),
+                         ("mindwipe", -1, -1, 0, 0))
         blue = Image.open(FRAMES / "browser_dec26_blue_stars.jpg").convert("RGB")
         self.assertEqual([[reader.grey_card(blue, x, side) for x in reader.CENTERS] for side in (0, 1)],
                          [[False] * 4, [False] * 4])

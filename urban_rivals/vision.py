@@ -581,6 +581,7 @@ class CanvasReader:
         rows={"opponent":((.1,.5),(.02,.055),(.005,.075)),"our":((.5,.85),(.94,.98),(.915,.99))}
         resources={}
         whitened=None
+        self.green_hud=set()    # sides (0 ours, 1 theirs) whose heart is lit green
         for side,((x1,x2),(cy1,cy2),(ny1,ny2)) in rows.items():
             heart=None
             for kind,mask in masks.items():
@@ -607,6 +608,8 @@ class CanvasReader:
                 x,y,w,h=icons[0]
                 if kind=="life":
                     heart=x
+                    if lit_green[y:y+h,x:x+w].sum()*2>w*h:
+                        self.green_hud.add(1 if side=="opponent" else 0)
                 left=(x+w)/W+.002
                 box=(left,ny1,min(1,left+.045),ny2)
                 try:
@@ -652,6 +655,39 @@ class CanvasReader:
 
     BADGE=re.compile(r"([+-]\s*\d+)\W*(POISON|TOXIN|CORROSION|COMBUST|MINDWIPE|HEAL|REGEN|DOPE|CONSUME)"
                      r"(?:\W*(MIN|MAX)\W*(\d+))?",re.I)
+
+    def green_drains(self,running,hands,used):
+        """The Dec 2026 client draws no badge for a running drain of life and
+        pillz (e.g. Moriadanov's Mindwipe): the victim's heart, capsule and
+        numbers turn green. For a green side with no known running effect,
+        accept the drain only when exactly one played card could have put
+        it there; otherwise leave it out rather than guess."""
+        from .engine import PERSISTENT, Persistent, _card_effects
+        green=getattr(self,"green_hud",set())
+        if not green:
+            return running
+        state=SimpleNamespace(players=tuple(SimpleNamespace(hand=hand) for hand in hands))
+        rows=[list(row) for row in running]
+        for target in sorted(green):
+            if rows[target]:
+                continue
+            found=set()
+            for side in range(2):
+                for index in used[side]:
+                    try:
+                        _,_,ability,bonus=_card_effects(state,side,index)
+                    except ValueError:
+                        continue
+                    for e in ability+bonus:
+                        if e.stat not in PERSISTENT or PERSISTENT[e.stat][0]!="both":
+                            continue
+                        targets=(0,1) if e.both else (1-side,) if e.opponent else (side,)
+                        if target in targets:
+                            _,slot,_=PERSISTENT[e.stat]
+                            found.add(Persistent(e.stat,slot,e.amount,e.amount,e.minimum,e.maximum,side))
+            if len(found)==1:
+                rows[target].append(next(iter(found)))
+        return tuple(tuple(row) for row in rows)
 
     def effect_badges(self,image,hands,used):
         """Running effects shown as badges, attributed to the card that caused them.
@@ -1415,6 +1451,7 @@ class CanvasReader:
             # Started mid-match: the engine never saw running effects begin,
             # but the game draws them as badges (e.g. "+1 HEAL - MAX 15").
             running=self.effect_badges(image,hands,used)
+            running=self.green_drains(running,hands,used)
         if previous is None or round_no==1:
             self.start_resources=(life,pillz)
         start=getattr(self,"start_resources",None)
