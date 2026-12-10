@@ -1,5 +1,12 @@
 name: Checks
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    # claude/vod-gaps is the dev worktree's branch; it is fast-forwarded into
+    # the main worktree's branch and pushed with it, so checking both ran
+    # (and emailed) every commit twice.
+    branches-ignore: [claude/vod-gaps]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:

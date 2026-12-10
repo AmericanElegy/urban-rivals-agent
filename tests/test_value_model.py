@@ -201,6 +201,7 @@ class HumanOpponentTests(unittest.TestCase):
         result = duel(str(d / "a.npz"), HUMAN, deals=2, workers=1)
         self.assertTrue(0 <= result["score_a"] <= 1)
 
+    @unittest.skipUnless(__import__("importlib").util.find_spec("torch"), "PyTorch not installed")
     def test_improve_against_the_human_style_opponent_reports_every_yardstick(self):
         from urban_rivals.selfplay import improve
         d = Path(self.tmp.name) / "run"
@@ -213,6 +214,7 @@ class HumanOpponentTests(unittest.TestCase):
             self.assertIn(key, history[0])
         self.assertTrue((d / "vshuman-gen1" / "shard-02.npz").exists())
 
+    @unittest.skipUnless(__import__("importlib").util.find_spec("torch"), "PyTorch not installed")
     def test_training_reads_several_folders_and_validates_on_the_newest(self):
         from urban_rivals.selfplay import generate
         from urban_rivals.train_value import train
