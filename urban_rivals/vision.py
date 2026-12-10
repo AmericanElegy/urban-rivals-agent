@@ -517,6 +517,12 @@ class CanvasReader:
         return seconds
 
     def read_resources(self,image):
+        if getattr(self,"_icons_hud",False):
+            # This window has the Dec 2026 HUD: the reference boxes miss it
+            # every frame, and failing through them cost ~2 s a frame.
+            located=self._located_resources(image)
+            if located is not None:
+                return located
         try:
             return self._read_resources(image,0)
         except RecognitionError as error:
@@ -531,6 +537,7 @@ class CanvasReader:
                 continue
         located=self._located_resources(image)
         if located is not None:
+            self._icons_hud=True
             return located
         raise failure
 

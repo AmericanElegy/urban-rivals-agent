@@ -992,6 +992,21 @@ class BottomRoundTests(unittest.TestCase):
         self.assertEqual(reader._located_resources(image),
                          {"opponent_life": 12, "opponent_pillz": 6, "our_life": 12, "our_pillz": 9})
 
+    def test_dec_2026_hud_is_read_from_its_icons_once_the_window_needs_it(self):
+        # The reference boxes miss this HUD; after the first frame finds it by
+        # its icons, later frames go there first instead of failing through.
+        from PIL import Image
+        from urban_rivals.vision import CanvasReader
+        reader = CanvasReader(ocr=self.ocr)
+        image = Image.open(FRAMES / "browser_dec26_single_digits.jpg").convert("RGB")
+        expected = {"opponent_life": 12, "opponent_pillz": 6, "our_life": 12, "our_pillz": 9}
+        self.assertEqual(reader.read_resources(image), expected)
+        tried = []
+        real = reader._read_resources
+        reader._read_resources = lambda image, shift: tried.append(shift) or real(image, shift)
+        self.assertEqual(reader.read_resources(image), expected)
+        self.assertEqual(tried, [])
+
     def test_dec_2026_round_4_reads_grey_cards_and_last_rounds_winner(self):
         # Round 4 of a live match: played cards are grey with no pill marker,
         # the opponent's HUD is lit blue ("10", "0"), and round 3's winner
