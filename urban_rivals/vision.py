@@ -1506,6 +1506,95 @@ class VisionSession:
         self._min_attempts=0
         self._fury_attempts=0
 
+    def _note_round3_hud(self,image):
+        """Advisor, after the round-3 board: HUD readings of frames with no
+        stake panel open, so our pillz are not yet lowered by a round-4
+        stake (see _last_round_lead)."""
+        state=self.state
+        if not (self.advisor and state is not None and state.round==3
+                and hasattr(self.reader,"read_resources")):
+            return
+        try:
+            hud=self.reader.read_resources(image)
+        except (RecognitionError,ValueError):
+            return
+        seen=getattr(self,"_round3_huds",None)
+        if seen is None or seen[0]!=state:
+            seen=(state,set())
+            self._round3_huds=seen
+        seen[1].add((hud["our_life"],hud["opponent_life"],hud["opponent_pillz"],hud["our_pillz"]))
+
+    def _last_round_lead(self,image):
+        """Advisor: leading round 4 with one card left, the game skips the
+        YOUR TURN board and opens the stake panel at once, so only the bid
+        is left to advise. Work out the round-4 board from the round-3 board
+        already read: every round-3 play is resolved by the engine and kept
+        only if it gives the lives and opponent pillz on the HUD, our pillz
+        as a HUD showed them before the panel opened (the panel's HUD has
+        our stake taken off), and our last card named on the panel. Advice is given only when every
+        surviving board leads to the same move; otherwise none (no guess)."""
+        state=self.state
+        if state is None or state.round!=3 or not hasattr(self.reader,"read_resources"):
+            return None
+        try:
+            hud=self.reader.read_resources(image)
+        except (RecognitionError,ValueError):
+            return None
+        title=normalize(self.reader.text(image,(.12,.08,.55,.3),.8)) if hasattr(self.reader,"text") else ""
+        # Our pillz before any stake: from frames after round 3 with no panel
+        # open that show the same lives and opponent pillz. Unknown (None)
+        # unless exactly one value was seen.
+        seen=getattr(self,"_round3_huds",None)
+        free={r[3] for r in (seen[1] if seen and seen[0]==state else ())
+              if r[:3]==(hud["our_life"],hud["opponent_life"],hud["opponent_pillz"]) and r[3]>=hud["our_pillz"]}
+        our_pillz=free.pop() if len(free)==1 else None
+        key=(state,tuple(sorted(hud.items())),title,our_pillz)
+        cache=getattr(self,"_lead_cache",None)
+        if cache is not None and cache[0]==key:
+            return cache[1]
+        result=None
+        ours,theirs=state.players
+        boards=set()
+        for a in [i for i in range(len(ours.hand)) if i not in ours.used]:
+            last=[i for i in range(len(ours.hand)) if i not in ours.used and i!=a]
+            if len(last)!=1:
+                return None
+            if title and normalize(ours.hand[last[0]].name) not in title:
+                continue
+            # They led round 3: their card was read on that board.
+            observed=getattr(self,"observed",None) if state.leader==1 else None
+            for b in [i for i in range(len(theirs.hand)) if i not in theirs.used
+                      and (observed is None or i==observed)]:
+                for f0 in (False,True):
+                    for n0 in range(ours.pillz-3*f0+1):
+                        for f1 in (False,True):
+                            for n1 in range(theirs.pillz-3*f1+1):
+                                try:
+                                    after=resolve(state,Move(a,n0,f0),Move(b,n1,f1))
+                                except ValueError:
+                                    continue
+                                p0,p1=after.players
+                                if (after.round==4 and after.leader==0 and not after.terminal
+                                        and p0.life==hud["our_life"] and p1.life==hud["opponent_life"]
+                                        and p1.pillz==hud["opponent_pillz"]
+                                        and (p0.pillz==our_pillz if our_pillz is not None else p0.pillz>=hud["our_pillz"])):
+                                    boards.add(after)
+        if boards:
+            moves={}
+            for board in boards:
+                rec=recommend_move(board,side=0,observed_card=None,mode=self.mode)
+                moves[(rec.card_index,rec.pillz,rec.fury)]=rec
+            if len(moves)==1:
+                rec=next(iter(moves.values()))
+                self._last_recommendation=rec.to_dict()
+                board=next(iter(boards))
+                result={"status":f"Advisor: {rec.reason}","round":4,
+                        "cards":[[c.name for c in p.hand] for p in board.players],
+                        "board":board_summary(board,None),
+                        "recommendation":self._last_recommendation,"action":None}
+        self._lead_cache=(key,result)
+        return result
+
     def _next_match(self):
         """Advisor: the match is over; the next one gets its own match id."""
         self.session_id=uuid.uuid4().hex
@@ -1586,6 +1675,9 @@ class VisionSession:
         if self.phase=="board":
             if stake:
                 if self.advisor and not self.execute:
+                    lead=self._last_round_lead(image)
+                    if lead is not None:
+                        return lead
                     res={"status":"Advisor: stake panel open; waiting for next round","action":None}
                     if getattr(self,"_last_recommendation",None) is not None:
                         res["recommendation"]=self._last_recommendation
@@ -1598,6 +1690,7 @@ class VisionSession:
                     board=self.reader.board(image,self.state,self.submitted,allow_mid_match=True)
                 except RecognitionError as error:
                     self.board_candidate=None
+                    self._note_round3_hud(image)
                     res={"status":f"Advisor: frame not readable ({error}); waiting","action":None}
                     if getattr(self,"_last_recommendation",None) is not None:
                         res["recommendation"]=self._last_recommendation
@@ -1606,6 +1699,7 @@ class VisionSession:
                 board=self.reader.board(image,self.state,self.submitted)
             if board is None:
                 self.board_candidate=None
+                self._note_round3_hud(image)
                 return {"status":"Waiting for a readable YOUR TURN board", "action":None}
             if self.awaiting_round==board.state.round:
                 return {"status":"Waiting for round submission receipt", "action":None}
@@ -1629,6 +1723,7 @@ class VisionSession:
                     and board.state.round==self.state.round+1):
                 self.recorder.round(self.session_id,self.mode,self.state,board.state,board.spent)
             self.state=board.state
+            self.observed=board.observed_card
             if not self.execute:
                 if self.advisor:
                     rec = recommend_move(self.state, side=0, observed_card=board.observed_card, mode=self.mode)
