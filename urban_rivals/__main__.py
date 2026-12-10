@@ -16,7 +16,7 @@ def sample(advice, rng):
 def main():
     parser = argparse.ArgumentParser(description="Urban Rivals local strategy agent")
     parser.add_argument("command", choices=("advise", "simulate", "serve", "inspect", "replay", "verify-match", "verify-log", "coverage", "reference",
-                                                 "selfplay", "train-value", "arena", "improve", "vod", "vod-stats", "human-policy", "session-report"))
+                                                 "selfplay", "train-value", "arena", "improve", "vod", "vod-stats", "human-policy", "session-report", "real-check"))
     parser.add_argument("state", nargs="?", help="State JSON, canvas PNG, or manifest for the selected command")
     parser.add_argument("--side", type=int, choices=(0, 1), default=0)
     parser.add_argument("--observed-card", type=int)
@@ -69,6 +69,13 @@ def main():
                       "set UR_AGENT_ROLLOUT=human to use it")
             else:
                 print("not saved: it does not predict real bids better than the default rollouts")
+            return
+        if args.command=="real-check":
+            # python -m urban_rivals real-check [rows.jsonl]: the Advisor's picks
+            # against real players' moves in the videos (UR_AGENT_VALUE_MODEL picks the model).
+            from .real_check import check, load
+            rows,results=load(args.state or Path("local") / "matches.jsonl")
+            print(json.dumps(check(rows,results),indent=2))
             return
         if args.command=="vod-stats":
             # python -m urban_rivals vod-stats [rows.jsonl]: how real players bid.
