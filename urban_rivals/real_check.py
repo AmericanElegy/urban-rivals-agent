@@ -54,7 +54,8 @@ def advisor_view(state, side, observed):
     for move, prob in zip(p.moves, p.probabilities):
         cards[move.card] += prob
         bid += prob * move.pillz
-    return dict(cards), bid, max(cards, key=cards.get)
+    # The card the live Advisor would suggest for this board.
+    return dict(cards), bid, planner.pick(p).card
 
 
 def check(rows, results=None) -> dict:

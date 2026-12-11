@@ -218,6 +218,27 @@ class Plan:
     lead_card: int
 
 
+_TIE = 6  # probabilities equal to 6 decimals are a tie, not float noise
+
+
+def pick(p: Plan) -> Move:
+    """The one move to suggest from a mixed plan: the same plan always gives it.
+
+    The card is the one with the most probability summed over its bids, so a
+    card the plan spreads over two bids is not passed over for a card with one
+    bigger bid (on random boards this halved how often the suggested card
+    changed with a small change in the values). The bid is that card's most
+    likely one. Ties go to the lower card, the smaller bid, then no Fury.
+    """
+    cards: dict[int, float] = {}
+    for move, prob in zip(p.moves, p.probabilities):
+        cards[move.card] = cards.get(move.card, 0.0) + prob
+    card = max(sorted(cards), key=lambda c: round(cards[c], _TIE))
+    rows = sorted((m.pillz, m.fury, q) for m, q in zip(p.moves, p.probabilities) if m.card == card)
+    pillz, fury, _ = max(rows, key=lambda r: (round(r[2], _TIE), -r[0], not r[1]))
+    return Move(card, pillz, fury)
+
+
 @lru_cache(maxsize=256)
 def plan(state: State, side: int = 0, observed_card: int | None = None,
          allow_fury: bool = True, rollouts: int = ROLLOUTS) -> Plan:

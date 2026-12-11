@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from .engine import Move, State
-from .planner import plan
+from .planner import pick, plan
 
 VALID_MODES = ("training", "efc", "tourney")
 
@@ -91,9 +91,9 @@ def recommend_move(
     # winning the match from there (rollouts through the rounds left).
     advice = plan(state, side, observed_card, allow_fury_flag)
 
-    best_idx = max(range(len(advice.moves)), key=lambda i: advice.probabilities[i])
-    best_move: Move = advice.moves[best_idx]
-    best_prob = advice.probabilities[best_idx]
+    # The same board always gets the same suggestion (see planner.pick).
+    best_move: Move = pick(advice)
+    best_prob = advice.probabilities[advice.moves.index(best_move)]
 
     # In EFC, avoid spending Fury on low-confidence splits when a non-fury move is close.
     if mode == "efc" and best_move.fury and best_prob < cfg.fury_prob_threshold:

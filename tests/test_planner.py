@@ -10,8 +10,9 @@ from pathlib import Path
 from unittest import mock
 
 from urban_rivals.engine import Card, Move, Player, State, parse_effect, resolve
+from urban_rivals import real_check
 from urban_rivals.mode_policy import recommend_move
-from urban_rivals.planner import plan, win_probability
+from urban_rivals.planner import Plan, pick, plan, win_probability
 
 
 def card(name, power, damage, clan="Plain", bonus=""):
@@ -65,6 +66,24 @@ class PlannerTests(unittest.TestCase):
         self.assertEqual(rec.value, rec.win_prob)
         again = recommend_move(s, 0, mode="training")
         self.assertEqual((again.card_index, again.pillz, again.fury), (rec.card_index, rec.pillz, rec.fury))
+
+
+class PickTests(unittest.TestCase):
+    def test_card_spread_over_bids_beats_one_bigger_bid(self):
+        p = Plan((Move(0, 1), Move(0, 3), Move(1, 2)), (.3, .3, .4), .5, 0)
+        self.assertEqual(pick(p), Move(0, 1))
+
+    def test_ties_go_to_lower_card_smaller_bid_and_no_fury(self):
+        p = Plan((Move(2, 4), Move(1, 5, True), Move(1, 5), Move(1, 6), Move(2, 1)),
+                 (.25, .25, .25, 1e-9, .25 - 1e-9), .5, 0)
+        self.assertEqual(pick(p), Move(1, 5))
+
+    def test_live_advice_and_real_check_name_the_same_card(self):
+        s = State((Player(PLAIN), Player(PLAIN)), leader=1)
+        p = plan(s, 0, observed_card=1)
+        rec = recommend_move(s, 0, observed_card=1, mode="training")
+        self.assertEqual(Move(rec.card_index, rec.pillz, rec.fury), pick(p))
+        self.assertEqual(real_check.advisor_view(s, 0, 1)[2], rec.card_index)
 
 
 class WorkerCleanupTests(unittest.TestCase):
