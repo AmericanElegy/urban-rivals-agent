@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import json
 import re
+import threading
 import uuid
 import time
 import unicodedata
@@ -55,9 +56,13 @@ class _RememberedOCR:
 
     def __init__(self,model):
         from collections import OrderedDict
+        import threading
         self._model=model
         self._seen=OrderedDict()
         self._recent={}
+        # Card stats are read on several threads at a new hand; the model
+        # runs unlocked, only the memory's bookkeeping is shared.
+        self._lock=threading.Lock()
 
     def __getattr__(self,name):
         return getattr(self._model,name)
@@ -67,25 +72,32 @@ class _RememberedOCR:
         import numpy as np
         pixels=np.ascontiguousarray(pixels)
         detector=self._model.text_det
-        setting=(pixels.shape,str(pixels.dtype),tuple(sorted(options.items())),
-                 detector.limit_side_len,getattr(detector,"limit_type",None))
+        # Recognition alone does not use the detector's settings.
+        det=(detector.limit_side_len,getattr(detector,"limit_type",None)) if options.get("use_det",True) else None
+        setting=(pixels.shape,str(pixels.dtype),tuple(sorted(options.items())),det)
         key=(hashlib.blake2b(pixels.tobytes(),digest_size=16).digest(),setting)
-        if key in self._seen:
-            self._seen.move_to_end(key)
-            return self._seen[key]
-        recent=self._recent.setdefault(setting,[])
+        with self._lock:
+            if key in self._seen:
+                self._seen.move_to_end(key)
+                return self._seen[key]
+            recent=list(self._recent.get(setting,()))
         for seen,answer in recent:
             if int(np.abs(seen.astype(np.int16)-pixels).max())<=self.NOISE:
                 return answer
         answer=self._model(pixels,**options)
-        self._seen[key]=answer
-        if len(self._seen)>self.LIMIT:
-            self._seen.popitem(last=False)
-        recent.insert(0,(pixels.copy(),answer))
-        del recent[self.RECENT:]
-        if len(self._recent)>self.LIMIT:
-            self._recent.pop(next(iter(self._recent)))
+        with self._lock:
+            self._seen[key]=answer
+            if len(self._seen)>self.LIMIT:
+                self._seen.popitem(last=False)
+            recent=self._recent.setdefault(setting,[])
+            recent.insert(0,(pixels.copy(),answer))
+            del recent[self.RECENT:]
+            if len(self._recent)>self.LIMIT:
+                self._recent.pop(next(iter(self._recent)))
         return answer
+
+
+_DETECT_LOCK=threading.RLock()
 
 
 class LocalOCR:
@@ -160,7 +172,12 @@ class LocalOCR:
         return found
 
     def detect(self,pixels,detail=False):
-        """Restore shared detector settings even when inference fails."""
+        """Restore shared detector settings even when inference fails.
+        One detection at a time: each sets the shared detector for itself."""
+        with _DETECT_LOCK:
+            return self._detect(pixels,detail)
+
+    def _detect(self,pixels,detail):
         detector=self.model.text_det
         previous=detector.limit_side_len
         prev_type=getattr(detector,"limit_type",None)
@@ -947,6 +964,28 @@ class CanvasReader:
     def stat_box(x,y,damage=False):
         return (x-.075,y+(.035 if damage else -.045),x-.025,y+(.09 if damage else .03))
 
+    PREFETCH_THREADS=4
+
+    def _prefetch_stats(self,image):
+        """A new hand: read every card's printed power and damage at once, on
+        spare cores: one by one they were the biggest part of a new match's
+        first frame. The board is then read as before, and its stat reads
+        come from the OCR memory: the same reads, sooner (0.1-0.3 s of
+        ~1.2 s on 4 cores). PREFETCH_THREADS=0 turns it off."""
+        if not self.PREFETCH_THREADS or not isinstance(getattr(self.ocr,"model",None),_RememberedOCR):
+            return
+        boxes=[self.stat_box(x,stat_y,damage) for _,_,stat_y,_ in self.CARD_ROWS
+               for x in self.CENTERS for damage in (False,True)]
+
+        def read(box):
+            try:
+                self.ocr.number(image,box)
+            except Exception:
+                pass   # the board's own read reports any failure
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(self.PREFETCH_THREADS) as pool:
+            list(pool.map(read,boxes))
+
     def number(self,image,box,kind="number"):
         if kind in ("attack","damage"):
             text=self.ocr.number(image,box,palette=kind)
@@ -1191,6 +1230,8 @@ class CanvasReader:
             self.initial_hand=None
             previous=None
         day=self.day(image)
+        if self.initial_hand is None and self.catalog.star_catalog is not None:
+            self._prefetch_stats(image)
         hands=[]
         spent=[]
         raised_titles={}

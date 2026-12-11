@@ -41,6 +41,22 @@ class RealFrameTests(unittest.TestCase):
         self.assertEqual((nega.name, nega.power, nega.damage, nega.stars), ("Nega D Ld", 8, 8, 5))
 
 
+@unittest.skipUnless(rapidocr_available(), "needs local OCR model")
+class PrefetchTests(unittest.TestCase):
+    def test_prefetched_stats_read_the_same_board(self):
+        """A new hand's stats are read on several threads first; the board must not change."""
+        from urban_rivals.vision import Catalog, LocalOCR
+        from urban_rivals.vod import AdvisorReader
+        image = Image.open(FRAMES / "browser_dec26_blue_stars.jpg").convert("RGB")
+        catalog = Catalog(allow_star_fallback=True)
+        boards = []
+        for threads in (0, 4):
+            reader = AdvisorReader(ocr=LocalOCR(), catalog=catalog)
+            reader.PREFETCH_THREADS = threads
+            boards.append(reader.board(image, None, None, allow_mid_match=True).state)
+        self.assertEqual(boards[0], boards[1])
+
+
 class FailureFrameTests(unittest.TestCase):
     def test_last_frames_and_error_are_saved(self):
         frames = [(7, Image.new("RGB", (8, 8))), (8, Image.new("RGB", (8, 8)))]
