@@ -59,13 +59,13 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
 
 ## Next steps
 1. **Confirm the round-4 fix live.** Play a match that the user leads in round 4, then check `local/advisor-frames/readings.jsonl` on the desktop for a "round 4" suggestion while the stake panel is open.
-2. ~~Make suggestions repeatable~~ Done on 2026-12-11 (below).
+2. **Find what the round-3 replay read differently.** The Advisor already gives the same suggestion for the same board: it takes the top-scoring move, and its rollouts are seeded from the board (`mode_policy.recommend_move`, `planner.py:79`). So the live and replayed round-3 suggestions in the 16:43 match (10 Dec) differed because two different boards were read. Live frame `20261210-164334-00148.jpg` was read as: round 3, they led with Rauta (card 2), our life 9 / pillz 8, theirs 8 / 7. Replay the match up to that frame and compare the replay's board with this one.
 3. **First frame of a match:** partly done on 2026-12-11 (below). The rest of the time is mostly the OCR model itself. A narrower input for digit reads is 2–3× faster but can change reads; it needs checking against `local/advisor-frames/` on the desktop before use.
 4. **Opponent model:** it predicts card choice no better than random. About 3,000 more moves from videos would help.
 5. **Video reader:** French client videos aren't supported yet.
 
 ## Done on 2026-12-11 (cloud session)
-- **One fixed pick per board** (`planner.pick`). Live advice took the single most likely move; `real-check` took the card with the most total probability. When we respond, they named different cards on 10 of 96 random boards. Both now use `pick`: the card with the most total probability, then its most likely bid, with ties broken the same way every time. The suggested card is also steadier (it changed 10 times instead of 21 when the values moved slightly). Leading is unchanged. The real-check numbers above were already measured this way.
+- **Live advice and `real-check` pick the card the same way** (`planner.pick`). This does not fix next step 2; live advice was already the same for the same board. Live took the single most likely move, while `real-check` took the card with the most total probability. When we respond, they named different cards on 10 of 96 random boards, so live advice now changes on boards like those. Both now use `pick`: the card with the most total probability, then its most likely bid. The suggested card also changed less when the values moved slightly (10 times instead of 21). Leading is unchanged.
 - **Faster new hand:** each card's power and damage are read on 4 threads first; the board then reads the same values from the OCR memory. A later match's first frame: 1.36 → 1.25 s and 1.19 → 0.90 s on 4 cores. `CanvasReader.PREFETCH_THREADS = 0` turns it off.
 - Not checked live yet: neither change has been seen in a real match.
 
