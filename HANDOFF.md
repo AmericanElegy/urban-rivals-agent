@@ -58,7 +58,7 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
 
 ## Next steps
 1. **Confirm the round-4 fix live.** Play a match that the user leads in round 4, then check `local/advisor-frames/readings.jsonl` on the desktop for a "round 4" suggestion while the stake panel is open.
-2. **Make suggestions repeatable (optional).** The same board gave different suggestions live and in a replay, because the Advisor picks from a mix of moves. Making the pick fixed for a given board would make misreads easier to check.
+2. **Replay from the main folder only.** The trained model is `local/value_model.npz` in the folder the command runs from. `ur-dev` has no copy, so a replay or `real-check` run there quietly falls back to simulations and gives different advice (checked 2026-12-11: the live round-3 advice, Dr Sheleto with 1 pillz, was the model's; the 'different' replay was the simulation). The same board always gets the same advice.
 3. **First frame of a match:** it still takes about 2 s, mostly reading each card's power and damage.
 4. **Opponent model:** it predicts card choice no better than random. About 3,000 more moves from videos would help.
 5. **Video reader:** French client videos aren't supported yet.
