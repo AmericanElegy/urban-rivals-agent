@@ -16,7 +16,7 @@ def sample(advice, rng):
 def main():
     parser = argparse.ArgumentParser(description="Urban Rivals local strategy agent")
     parser.add_argument("command", choices=("advise", "simulate", "serve", "inspect", "replay", "verify-match", "verify-log", "coverage", "reference",
-                                                 "selfplay", "train-value", "arena", "improve", "vod", "vod-stats", "human-policy", "session-report", "real-check"))
+                                                 "selfplay", "train-value", "arena", "improve", "vod", "vod-stats", "human-policy", "session-report", "real-check", "advisor-replay"))
     parser.add_argument("state", nargs="?", help="State JSON, canvas PNG, or manifest for the selected command")
     parser.add_argument("--side", type=int, choices=(0, 1), default=0)
     parser.add_argument("--observed-card", type=int)
@@ -41,6 +41,7 @@ def main():
     parser.add_argument("--mode", default="vod", help="vod: game mode written on each row (e.g. efc)")
     parser.add_argument("--start", type=float, default=0.0, help="vod: first second of video to read")
     parser.add_argument("--end", type=float, help="vod: last second of video to read")
+    parser.add_argument("--css-width", type=float, help="advisor-replay: canvas CSS width (default: local/latest-geometry.json)")
     parser.add_argument("--client", default="auto", choices=("auto", "world", "modern"), help="vod: which web client the video shows")
     args = parser.parse_args()
     try:
@@ -76,6 +77,14 @@ def main():
             from .real_check import check, load
             rows,results=load(args.state or Path("local") / "matches.jsonl")
             print(json.dumps(check(rows,results),indent=2))
+            return
+        if args.command=="advisor-replay":
+            # python -m urban_rivals advisor-replay <frame.jpg>: replay that
+            # frame's match from local/advisor-frames and compare each board.
+            if not args.state:
+                raise ValueError("advisor-replay needs a frame name from local/advisor-frames")
+            from .advisor_replay import replay
+            replay(Path(args.output) / "advisor-frames", Path(args.state).name, args.css_width)
             return
         if args.command=="vod-stats":
             # python -m urban_rivals vod-stats [rows.jsonl]: how real players bid.
