@@ -19,6 +19,7 @@ Read this first in a new chat. It lists where things stand, the rules, and what'
 - On Anti-Surfboard, development happens in a second folder, `../ur-dev`, on branch `claude/vod-gaps`. Each change is then fast-forwarded into the main folder on branch `claude/pensive-meitner-cqvzul`, and both are pushed. Both branches are at the same commit.
 - **On Dog Dad, check out `claude/pensive-meitner-cqvzul`** and commit there. If Anti-Surfboard is used again later, pull that branch there first.
 - CI (`.github/workflows/checks.yml`) runs once per commit, skipping `claude/vod-gaps`. The last run passed.
+- **2026-12-11, cloud session:** two more commits are on `claude/optimistic-lamport-exrg2a`, which starts from `claude/pensive-meitner-cqvzul` (see "Done on 2026-12-11" below). To use them, fast-forward on the desktop or laptop: `git fetch origin` then `git merge --ff-only origin/claude/optimistic-lamport-exrg2a`.
 
 ## What's not in git (only on Anti-Surfboard, in `local/`)
 - `matches.jsonl`: 4,234 training rows from the videos (backup: `matches.before-sapphire.jsonl`).
@@ -58,10 +59,15 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
 
 ## Next steps
 1. **Confirm the round-4 fix live.** Play a match that the user leads in round 4, then check `local/advisor-frames/readings.jsonl` on the desktop for a "round 4" suggestion while the stake panel is open.
-2. **Make suggestions repeatable (optional).** The same board gave different suggestions live and in a replay, because the Advisor picks from a mix of moves. Making the pick fixed for a given board would make misreads easier to check.
-3. **First frame of a match:** it still takes about 2 s, mostly reading each card's power and damage.
+2. ~~Make suggestions repeatable~~ Done on 2026-12-11 (below).
+3. **First frame of a match:** partly done on 2026-12-11 (below). The rest of the time is mostly the OCR model itself. A narrower input for digit reads is 2–3× faster but can change reads; it needs checking against `local/advisor-frames/` on the desktop before use.
 4. **Opponent model:** it predicts card choice no better than random. About 3,000 more moves from videos would help.
 5. **Video reader:** French client videos aren't supported yet.
+
+## Done on 2026-12-11 (cloud session)
+- **One fixed pick per board** (`planner.pick`). Live advice took the single most likely move; `real-check` took the card with the most total probability. When we respond, they named different cards on 10 of 96 random boards. Both now use `pick`: the card with the most total probability, then its most likely bid, with ties broken the same way every time. The suggested card is also steadier (it changed 10 times instead of 21 when the values moved slightly). Leading is unchanged. The real-check numbers above were already measured this way.
+- **Faster new hand:** each card's power and damage are read on 4 threads first; the board then reads the same values from the OCR memory. A later match's first frame: 1.36 → 1.25 s and 1.19 → 0.90 s on 4 cores. `CanvasReader.PREFETCH_THREADS = 0` turns it off.
+- Not checked live yet: neither change has been seen in a real match.
 
 ## Main files
 - `urban_rivals/vision.py`:
