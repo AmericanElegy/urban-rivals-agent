@@ -744,13 +744,20 @@ def bottom_round_geometry(found, shape):
     bottom (WMDSapphire, 2025-26 client): fitted from the card names, the
     board centred, rows split at 37% of the height."""
     height, width = shape[:2]
-    if not any(float(score) >= .8 and re.fullmatch(r"ROUND\s*[1-4]?", text.strip(), re.I)
-               and max(p[0] for p in points) < .2 * width and min(p[1] for p in points) > .8 * height
-               for points, text, score in found):
+    rounds = [min(p[0] for p in points) for points, text, score in found
+              if float(score) >= .8 and re.fullmatch(r"ROUND\s*[1-4]?", text.strip(), re.I)
+              and max(p[0] for p in points) < .45 * width and min(p[1] for p in points) > .8 * height]
+    if not rounds:
         return None
     scale = height / 835
+    # Some streams put a webcam and deck list left of the game (Mini Macho,
+    # 2026): the game then starts just left of its "ROUND" box, and names in
+    # that side panel are not the board's.
+    left = 0.0 if rounds[0] < .2 * width else rounds[0] - 40 * scale
+    if left:
+        found = [f for f in found if min(p[0] for p in f[0]) >= left]
     centre = (BANNER_ROUND_LEFT + BANNER_TIMER_RIGHT) / 2
-    guess = (width / 2 - centre * scale, .37 * height - BANNER_CY * scale, scale)
+    guess = ((left + width) / 2 - centre * scale, .37 * height - BANNER_CY * scale, scale)
     return names_geometry(found, guess)
 
 
@@ -917,6 +924,7 @@ class ModernReader(ClashTotals, CanvasReader):
         self.frame_hud = False     # life/pillz read from the frame, not the canvas
         self.top_banner = None     # banner at the top of the frame (parts 53-56); None: not known yet
         self.bottom_round = None   # "ROUND n" box bottom left (WMDSapphire); None: not known yet
+        self.bottom_boxes = None   # which BOTTOM_LAYOUTS entry fits; None: not known yet
 
     def day(self, image):
         """The newer client shows the game clock top right with a yellow sun
@@ -961,11 +969,32 @@ class ModernReader(ClashTotals, CanvasReader):
 
     # Bottom-round window (frame fractions): the round box, its clock, the
     # turn label, and the life/pillz numbers in the two bars.
-    BOTTOM_ROUND = (0, .845, .2, .91)
-    BOTTOM_CLOCK = (.07, .905, .14, .95)
-    BOTTOM_TURN = (.25, .9, .56, .955)
-    BOTTOM_HUD = {"opponent_life": (.284, .058, .322, .096), "opponent_pillz": (.488, .058, .53, .096),
-                  "our_pillz": (.497, .906, .54, .946), "our_life": (.66, .906, .697, .946)}
+    # Frame-relative boxes of the bottom-round window. "full": the game fills
+    # the frame (WMDSapphire). "webcam": a narrower game window right of a
+    # webcam and deck list (Mini Macho 2026), measured on 720p and 1080p.
+    BOTTOM_LAYOUTS = {
+        "full": {
+            "round": (0, .845, .2, .91), "digits": ((.112, .862, .14, .91), (.108, .858, .145, .915)),
+            "clock": (.07, .905, .14, .95), "clock_strokes": (.075, .905, .135, .95),
+            "clock_digits": ((.083, .908, .1015, .946), (.1025, .908, .124, .946)),
+            "turn": (.25, .9, .56, .955),
+            "hud": {"opponent_life": (.284, .058, .322, .096), "opponent_pillz": (.488, .058, .53, .096),
+                    "our_pillz": (.497, .906, .54, .946), "our_life": (.66, .906, .697, .946)}},
+        "webcam": {
+            "round": (.24, .9, .345, .968), "digits": ((.31, .912, .338, .963), (.307, .908, .342, .967)),
+            "clock": (.278, .963, .322, .995), "clock_strokes": (.28, .964, .32, .993),
+            "clock_digits": ((.283, .966, .3, .991), (.302, .966, .319, .991)),
+            "turn": (.4, .958, .52, .996),
+            "hud": {"opponent_life": (.482, .012, .503, .042), "opponent_pillz": (.675, .012, .7, .042),
+                    "our_pillz": (.567, .962, .595, .992), "our_life": (.726, .962, .748, .992)}},
+    }
+
+    def _boxes(self):
+        return self.BOTTOM_LAYOUTS[self.bottom_boxes or "full"]
+
+    @property
+    def BOTTOM_HUD(self):
+        return self._boxes()["hud"]
 
     def _bottom(self):
         """(banner text, seconds) for windows with the round box bottom left
@@ -978,23 +1007,30 @@ class ModernReader(ClashTotals, CanvasReader):
         found = ("", None)
         if self.frame is not None:
             image = Image.fromarray(cv2.cvtColor(self.frame, cv2.COLOR_BGR2RGB))
-            text = self.text(image, self.BOTTOM_ROUND, .7)
+            if self.bottom_boxes is None:
+                # The first frame showing a "ROUND" box picks the layout.
+                for key, boxes in self.BOTTOM_LAYOUTS.items():
+                    if re.search(r"ROUND", self.text(image, boxes["round"], .7), re.I):
+                        self.bottom_boxes = key
+                        break
+            boxes = self._boxes()
+            text = self.text(image, boxes["round"], .7)
             shown = re.search(r"ROUND\s*([1-4])(?!\d)", text, re.I)
             if re.search(r"ROUND", text, re.I) and not shown:
                 # The lone yellow digit is often missed or read as a letter by
                 # text OCR; the digit reader must agree on two box sizes.
                 digits = set()
-                for box in ((.112, .862, .14, .91), (.108, .858, .145, .915)):
+                for box in boxes["digits"]:
                     try:
                         digits.add(self.ocr.number(image, box, palette="yellow"))
                     except RecognitionError:
                         digits.add(None)
                 value = digits.pop() if len(digits) == 1 else None
                 shown = re.fullmatch(r"([1-4])", value) if value else None
-            turn = normalize(self.text(image, self.BOTTOM_TURN, .7))
+            turn = normalize(self.text(image, boxes["turn"], .7))
             label = ("OPPONENT'S TURN" if "opponentsturn" in turn else "YOUR TURN" if "yourturn" in turn else "")
             if shown and label:
-                clock = parse_timer(self.precise_text(image, self.BOTTOM_CLOCK, .7))
+                clock = parse_timer(self.precise_text(image, boxes["clock"], .7))
                 if clock is None:
                     clock = self._bottom_clock(image)
                 found = (f"ROUND {shown[1]}/4 {label}", clock)
@@ -1050,7 +1086,7 @@ class ModernReader(ClashTotals, CanvasReader):
         import numpy as np
         from PIL import Image, ImageOps
         W, H = image.size
-        x0, y0, x1, y1 = (.075, .905, .135, .95)
+        x0, y0, x1, y1 = self._boxes()["clock_strokes"]
         pixels = np.asarray(image.crop((int(x0 * W), int(y0 * H), int(x1 * W), int(y1 * H)))).astype(int)
         yellow = (pixels[..., 0] > 150) & (pixels[..., 1] > 110) & (pixels[..., 2] < 120)
         strokes = Image.fromarray(np.where(yellow, 0, 255).astype("uint8")).convert("RGB")
@@ -1061,7 +1097,7 @@ class ModernReader(ClashTotals, CanvasReader):
             return clock
         try:
             minutes, secs = (self.ocr.number(image, box, palette="yellow")
-                             for box in ((.083, .908, .1015, .946), (.1025, .908, .124, .946)))
+                             for box in self._boxes()["clock_digits"])
             return parse_timer(f"{minutes}:{secs}")
         except RecognitionError:
             return None

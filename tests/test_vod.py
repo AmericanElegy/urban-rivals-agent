@@ -356,6 +356,26 @@ class WorldClashTests(unittest.TestCase):
         with mock.patch.object(vod, "_full_ocr", return_value=found):
             self.assertEqual(reader.attacks(), (80, 70))
 
+    def test_bottom_round_board_beside_a_webcam_panel(self):
+        # Mini Macho 2026 (DELULU DECK at 105 s, 1280x720): webcam and deck
+        # list fill the left quarter, "ROUND" sits at x=326, and the deck
+        # list's own card names must not join the board's name rows.
+        from urban_rivals import vod
+        def box(text, cx, cy, h=15, w=80):
+            return ([(cx - w / 2, cy - h / 2), (cx + w / 2, cy - h / 2),
+                     (cx + w / 2, cy + h / 2), (cx - w / 2, cy + h / 2)], text, .99)
+        found = [box("KUNGLABA", 546, 156), box("ASHIKAZE LD", 729, 156), box("GEA", 910, 156),
+                 box("LOIS LD", 1092, 156), box("ABSOLEM", 546, 397), box("BLINK", 729, 397),
+                 box("D4 FUNK", 910, 397), box("TIMBER", 1092, 397), box("ROUND", 358, 676, 20, 64),
+                 box("YOUR TURN", 590, 703, 24, 110)]
+        panel = [box("ABSOLEM", 40, 150, 8, 40), box("TIMBER", 90, 150, 8, 40), box("HAZE", 140, 150, 8, 40),
+                 box("D4FUNK", 40, 400, 8, 40), box("WYADOTI", 90, 400, 8, 40), box("TSUNAMI", 140, 400, 8, 40)]
+        x0, y0, scale = vod.bottom_round_geometry(found + panel, (720, 1280, 3))
+        self.assertAlmostEqual(scale, (397 - 156) / (vod.NAME_BOTTOM_Y - vod.NAME_TOP_Y), delta=.02)
+        self.assertAlmostEqual(x0 + vod.NAME_X0 * scale, 546, delta=8)
+        # Without the "ROUND" box there is nothing to go by.
+        self.assertIsNone(vod.bottom_round_geometry(found[:-2] + panel, (720, 1280, 3)))
+
     def test_hidden_opponent_label_takes_the_other_big_total(self):
         # Part 55 at 222.5 s: the "OPPONENT ATTACK" label is under the pillz
         # icons; its 30 is the one other number as big as our 36.
