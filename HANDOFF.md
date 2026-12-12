@@ -60,7 +60,10 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
 1. **Confirm the round-4 fix live.** Play a match that the user leads in round 4, then check `local/advisor-frames/readings.jsonl` on the desktop for a "round 4" suggestion while the stake panel is open.
 2. **Replay from the main folder only.** The trained model is `local/value_model.npz` in the folder the command runs from. `ur-dev` has no copy, so a replay or `real-check` run there quietly falls back to simulations and gives different advice (checked 2026-12-11: the live round-3 advice, Dr Sheleto with 1 pillz, was the model's; the 'different' replay was the simulation). The same board always gets the same advice.
 3. **First frame of a match:** it still takes about 2 s, mostly reading each card's power and damage.
-4. **Opponent model:** it predicts card choice no better than random. About 3,000 more moves from videos would help.
+4. **Opponent model:** its bid side works (held-out log-likelihood −2.01 vs −2.59 for the default). Its card side doesn't, and more video moves won't fix it (checked 2026-12-12 on 4,247 rows):
+   - A model on power, damage, stars, clan bonus, matchups, lead and round gained only +0.002 over random. That's noise.
+   - "Plays like the Advisor, 20% of the time" gained +0.037, the best found. It needs a planner run per simulated move, too slow for rollouts.
+   - So don't chase card prediction. After merging new video rows, refit the bids (`human-policy`) and check with `real-check`.
 5. **Video reader:** French client videos aren't supported yet.
 
 ## Main files
