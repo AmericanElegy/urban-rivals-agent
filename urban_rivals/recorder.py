@@ -148,6 +148,32 @@ def correct_misread(before: State, after: State, ours: Move, theirs: Move):
     return found[0] if len(found) == 1 else None
 
 
+def restore_bet(before: State, after: State, ours: Move, theirs: Move, seen=()):
+    """(after, note) with our pillz put back to what they were before our next
+    bet, when `after` was read once that bet had already left the counter;
+    else None. Everything else on the board (both lives, their pillz) must be
+    what the engine gives, and it must give one value only for our pillz.
+    With and without Fury differ by 3 when the lives cannot tell (a lost
+    round): then only the value also `seen` on the HUD during the clash."""
+    read, values = after.players[0].pillz, set()
+    for f0 in (False, True):
+        for f1 in (False, True):
+            try:
+                s = resolve(before, Move(ours.card, ours.pillz, f0), Move(theirs.card, theirs.pillz, f1))
+            except ValueError:
+                continue
+            if (tuple(p.life for p in s.players) == tuple(p.life for p in after.players)
+                    and s.players[1].pillz == after.players[1].pillz):
+                values.add(s.players[0].pillz)
+    if len(values) > 1:
+        values &= set(seen)
+    if len(values) != 1 or min(values) <= read:
+        return None
+    value = values.pop()
+    players = (replace(after.players[0], pillz=value), after.players[1])
+    return replace(after, players=players), {"field": "after[0].pillz", "read": read, "used": value}
+
+
 class MatchRecorder:
     def __init__(self, path: str | Path):
         self.path = Path(path)
@@ -162,7 +188,7 @@ class MatchRecorder:
 
     def round(self, match_id: str, mode: str, before: State, after: State, spent,
               final: bool = False, filled: bool = False, fury_known=None,
-              single_read: bool = False) -> dict | None:
+              single_read: bool = False, pillz_seen=None) -> dict | None:
         """Record the round that turned `before` into `after` (one card each).
 
         final: the match's last round, reconstructed by the engine (no board
@@ -171,7 +197,9 @@ class MatchRecorder:
         fit agrees, None where they don't; that side's Fury and after-pillz
         are then stored as unknown.
         single_read: `after` was read only once; written only if the engine
-        reproduces it, and marked."""
+        reproduces it, and marked.
+        pillz_seen: given when `after` may have been read once our next bet
+        had left our pillz: our pillz as read during the clash (restore_bet)."""
         new = [set(after.players[i].used) - set(before.players[i].used) for i in range(2)]
         if any(len(s) != 1 for s in new):
             return None
@@ -198,6 +226,11 @@ class MatchRecorder:
                 if fix is not None:
                     before, after, ours_m, theirs_m, corrected = fix
                     ours_p, theirs_p, replays = ours_m.pillz, theirs_m.pillz, True
+                elif pillz_seen is not None:
+                    restored = restore_bet(before, after, Move(ours_i, ours_p), Move(theirs_i, theirs_p),
+                                           pillz_seen)
+                    if restored is not None:
+                        (after, corrected), replays = restored, True
             fury = infer_fury(before, Move(ours_i, ours_p), Move(theirs_i, theirs_p), after)
             if fury_known is not None:
                 fury = tuple(fury_known)

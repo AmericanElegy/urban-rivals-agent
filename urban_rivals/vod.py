@@ -800,6 +800,30 @@ def _vote_number(reader, image, box):
     return (value if count >= 3 else None), votes
 
 
+def _without_heart(image, box):
+    """`image` with the white heart beside a life number painted bar-red (a
+    copy), or `image` itself when no heart is found. The text vote reads a
+    little past the box and takes the heart for a digit ("7" -> 70, "9" -> 6).
+    The heart is a solid blob at least as wide as tall; digits are not."""
+    import cv2
+    import numpy as np
+    from PIL import Image
+    W, H = image.size
+    x1, y1, x2, y2 = int((box[0] - .03) * W), int(box[1] * H), int((box[2] + .045) * W), int(box[3] * H)
+    pixels = np.array(image.crop((x1, y1, x2, y2)).convert("RGB"))
+    white = (pixels.min(axis=2) > 150).astype("uint8")
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(white)
+    hearts = [i for i in range(1, count) if stats[i][3] >= .25 * (y2 - y1)
+              and .95 <= stats[i][2] / stats[i][3] <= 1.5 and stats[i][4] >= .6 * stats[i][2] * stats[i][3]]
+    if len(hearts) != 1:
+        return image
+    blob = cv2.dilate((labels == hearts[0]).astype("uint8"), np.ones((5, 5), np.uint8)) > 0
+    pixels[blob] = (180, 0, 20)
+    out = image.copy()
+    out.paste(Image.fromarray(pixels), (x1, y1))
+    return out
+
+
 def _vote_numbers(reader, image, boxes):
     """Majority of five text reads per box (see WorldReader.read_resources)."""
     values = {}
@@ -977,14 +1001,14 @@ class ModernReader(ClashTotals, CanvasReader):
             "round": (0, .845, .2, .91), "digits": ((.112, .862, .14, .91), (.108, .858, .145, .915)),
             "clock": (.07, .905, .14, .95), "clock_strokes": (.075, .905, .135, .95),
             "clock_digits": ((.083, .908, .1015, .946), (.1025, .908, .124, .946)),
-            "turn": (.25, .9, .56, .955),
+            "turn": (.25, .9, .56, .955), "turn_top": (.53, .055, .7, .097),
             "hud": {"opponent_life": (.284, .058, .322, .096), "opponent_pillz": (.488, .058, .53, .096),
                     "our_pillz": (.497, .906, .54, .946), "our_life": (.66, .906, .697, .946)}},
         "webcam": {
             "round": (.24, .9, .345, .968), "digits": ((.31, .912, .338, .963), (.307, .908, .342, .967)),
             "clock": (.278, .963, .322, .995), "clock_strokes": (.28, .964, .32, .993),
             "clock_digits": ((.283, .966, .3, .991), (.302, .966, .319, .991)),
-            "turn": (.4, .958, .52, .996),
+            "turn": (.4, .958, .52, .996), "turn_top": (.715, .003, .87, .048),
             "hud": {"opponent_life": (.482, .012, .503, .042), "opponent_pillz": (.675, .012, .7, .042),
                     "our_pillz": (.567, .962, .595, .992), "our_life": (.726, .962, .748, .992)}},
     }
@@ -1029,6 +1053,10 @@ class ModernReader(ClashTotals, CanvasReader):
                 shown = re.fullmatch(r"([1-4])", value) if value else None
             turn = normalize(self.text(image, boxes["turn"], .7))
             label = ("OPPONENT'S TURN" if "opponentsturn" in turn else "YOUR TURN" if "yourturn" in turn else "")
+            if shown and not label and "opponentsturn" in normalize(self.text(image, boxes["turn_top"], .7)):
+                # Each label sits beside its own player's bar: the
+                # opponent's is at the top.
+                label = "OPPONENT'S TURN"
             if shown and label:
                 clock = parse_timer(self.precise_text(image, boxes["clock"], .7))
                 if clock is None:
@@ -1121,7 +1149,8 @@ class ModernReader(ClashTotals, CanvasReader):
                 values[name] = self._agreeing_yellow(image, box)
                 continue
             values[name] = self._agreeing_number(image, box)
-            voted, _ = _vote_number(self, image, box)
+            plain = _without_heart(image, box) if self.bottom_round and name.endswith("life") else image
+            voted, _ = _vote_number(self, plain, box)
             if voted is not None and voted != values[name]:
                 raise RecognitionError(f"{name}: digit read {values[name]} but text read {voted}")
         if any(not 0 <= v <= 50 for v in values.values()):
@@ -1538,7 +1567,7 @@ class VodScanner:
 
         (An earlier version used the HUD pillz after the bids, which can be
         read before the bids are placed; the attack totals cannot.)"""
-        from .engine import Move, resolve
+        from .engine import Move
         state = self.state
         if not self.rebuild_final or state is None or result not in ("victory", "defeat", "draw"):
             return
@@ -1558,15 +1587,53 @@ class VodScanner:
             options.append([Move(card, bid, fury) for card in range(len(p.hand)) if card not in p.used
                             for fury in (False, True) for bid in range(p.pillz - 3 * fury + 1)])
         fits = []
+        if None not in self.attack or not by_pillz:
+            fits = self._final_fits(state, options, result, end, None)
+        if not fits and by_pillz:
+            fits = self._final_fits(state, options, result, end, used)
+        # Cards and bids must be unique; Fury may stay unknown on a side where
+        # it changes nothing that was read (the loser's, on a knock-out).
+        if len({(o.card, o.pillz, t.card, t.pillz) for o, t, _ in fits}) != 1:
+            return
+        lives = {tuple(p.life for p in a.players) for _, _, a in fits}
+        if len(lives) != 1:
+            return
+        fury = tuple(fits[0][i].fury if all(f[i].fury == fits[0][i].fury for f in fits) else None
+                     for i in range(2))
+        ours, theirs, after = next(f for f in fits if all(fury[i] is None or f[i].fury == fury[i] for i in range(2)))
+        bids = [[None] * len(state.players[i].hand) for i in range(2)]
+        bids[0][ours.card], bids[1][theirs.card] = ours.pillz, theirs.pillz
+        if self.recorder.round(self.match_id, self.mode, state, after, bids, final=True,
+                               fury_known=fury) is not None:
+            self.rounds += 1
+
+    def _final_fits(self, state, options, result, end, used) -> list:
+        """(ours, theirs, state after) for every choice that reproduces what
+        was read: the pillz `used` when given, else the attack totals.
+
+        Both count up on screen, and the "+n" splash can hide the last step
+        ("x7" last read "x4"), so each is always at least a minimum, as is
+        the fall in pillz on the HUD. Without that a cut-off count gave the
+        loser a bid too low, which the lives cannot contradict."""
+        from .engine import resolve
+        fits = []
+        at_least = [n or 1 for n in getattr(self, "used_pillz", (None, None))]
+        spent = [max([0] + [p.pillz - pillz[i] for _, pillz in self.hud_confirmed])
+                 for i, p in enumerate(state.players)]
         for ours in options[0]:
             for theirs in options[1]:
+                if any(m.pillz + 1 < at_least[i] or m.pillz + 3 * m.fury < spent[i]
+                       for i, m in enumerate((ours, theirs))):
+                    continue
                 detail = {}
                 try:
                     after = resolve(state, ours, theirs, detail)
                 except ValueError:
                     continue
-                if by_pillz:
+                if used is not None:
                     if (ours.pillz, theirs.pillz) != (used[0] - 1, used[1] - 1):
+                        continue
+                    if any(self.attack[i] is not None and detail["attack"][i] < self.attack[i] for i in range(2)):
                         continue
                 elif any(self.attack[i] is not None and detail["attack"][i] != self.attack[i] for i in range(2)):
                     continue
@@ -1590,21 +1657,7 @@ class VodScanner:
                 if (us, them) not in self.lives and not knocked_out:
                     continue
                 fits.append((ours, theirs, after))
-        # Cards and bids must be unique; Fury may stay unknown on a side where
-        # it changes nothing that was read (the loser's, on a knock-out).
-        if len({(o.card, o.pillz, t.card, t.pillz) for o, t, _ in fits}) != 1:
-            return
-        lives = {tuple(p.life for p in a.players) for _, _, a in fits}
-        if len(lives) != 1:
-            return
-        fury = tuple(fits[0][i].fury if all(f[i].fury == fits[0][i].fury for f in fits) else None
-                     for i in range(2))
-        ours, theirs, after = next(f for f in fits if all(fury[i] is None or f[i].fury == fury[i] for i in range(2)))
-        bids = [[None] * len(state.players[i].hand) for i in range(2)]
-        bids[0][ours.card], bids[1][theirs.card] = ours.pillz, theirs.pillz
-        if self.recorder.round(self.match_id, self.mode, state, after, bids, final=True,
-                               fury_known=fury) is not None:
-            self.rounds += 1
+        return fits
 
     def _last_candidate(self) -> None:
         """The match ended: a next-round board read twice but too quickly to
@@ -1624,9 +1677,11 @@ class VodScanner:
         if state.round != self.state.round + 1:
             return
         entry = self.recorder.round(self.match_id, self.mode, self.state, state, spent,
-                                    single_read=single)
+                                    single_read=single,
+                                    pillz_seen=self._pillz_seen())
         if entry is not None:
             self.rounds += 1
+            state = self._corrected(state, entry)
         elif single:
             return              # unconfirmed: the last round is not rebuilt from it
         # The board was up before its round's clash: what was read since it
@@ -1719,10 +1774,32 @@ class VodScanner:
             if self.recorder.round(self.match_id, self.mode, a, b, bids, filled=True) is not None:
                 self.rounds += 1
 
+    def _pillz_seen(self):
+        """Our pillz as read twice since the last board, in the window where
+        our next bet can leave the counter before the board is read."""
+        if not getattr(self.reader, "bottom_round", False):
+            return None
+        return {pillz[0] for _, pillz in self.hud_confirmed}
+
+    @staticmethod
+    def _corrected(state, entry):
+        """The accepted board with the recorder's correction to it, if any:
+        the next round starts from the corrected number too."""
+        note = entry.get("corrected")
+        match = re.fullmatch(r"after\[([01])\]\.(life|pillz)", note["field"]) if note else None
+        if match is None:
+            return state
+        players = list(state.players)
+        players[int(match[1])] = replace(players[int(match[1])], **{match[2]: note["used"]})
+        return replace(state, players=tuple(players))
+
     def _want_dense(self, image) -> bool:
         """Sample faster while a round board is up but not yet accepted: the
         streamer often opens the bet panel within a second."""
-        match = re.search(r"ROUND\s*(\d)", self.reader.banner(image), re.I)
+        banner = self.reader.banner(image)
+        if self.state is None and "opponentsturn" in normalize(banner):
+            return False        # a match is only ever picked up on our turn
+        match = re.search(r"ROUND\s*(\d)", banner, re.I)
         return bool(match) and (self.state is None or int(match[1]) != self.state.round)
 
     def _keep_next(self, board) -> None:
@@ -1877,13 +1954,16 @@ class VodScanner:
                 self._keep_next(board)
                 return
         self.candidate = None
+        corrected = board.state
         if self.state is not None and board.state.round == self.state.round + 2:
             if not self._skipped_once(board):
                 self._fill_gap(board)
         if self.state is not None and board.state.round == self.state.round + 1:
-            entry = self.recorder.round(self.match_id, self.mode, self.state, board.state, board.spent)
+            entry = self.recorder.round(self.match_id, self.mode, self.state, board.state, board.spent,
+                                        pillz_seen=self._pillz_seen())
             if entry is not None:
                 self.rounds += 1
+                corrected = self._corrected(board.state, entry)
                 if self.debug_dir is not None:
                     self.debug_dir.mkdir(parents=True, exist_ok=True)
                     stem = Path(self.recorder.source).stem
@@ -1894,7 +1974,7 @@ class VodScanner:
         if self.state is None or board.state.round >= self.state.round:
             if self.state is None or board.state.round > self.state.round:
                 self._round_reads()
-            self.state = board.state
+            self.state = corrected
         self.dense = False
 
 

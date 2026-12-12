@@ -720,11 +720,11 @@ class ScannerTests(unittest.TestCase):
         # is not: pillz used = bid + 1 on each side.
         state = State((Player(OURS, 6, 5, used=(0, 1, 2)), Player(THEIRS, 4, 2, used=(0, 1, 2))),
                       leader=0, round=4, day=True)
-        def rows(used, lives):
+        def rows(used, lives, attack=(None, None)):
             with tempfile.TemporaryDirectory() as d:
                 out = Path(d) / "matches.jsonl"
                 scanner = VodScanner(FakeReader([]), TaggedRecorder(MatchRecorder(out), "stream.mkv"))
-                scanner.state, scanner.attack, scanner.lives = state, [None, None], set(lives)
+                scanner.state, scanner.attack, scanner.lives = state, list(attack), set(lives)
                 scanner.used_pillz = list(used)
                 scanner._final_round("victory")
                 return [json.loads(l) for l in out.read_text().splitlines()] if out.exists() else []
@@ -733,6 +733,46 @@ class ScannerTests(unittest.TestCase):
         # The engine must still reproduce the lives read after the clash.
         self.assertEqual(rows((6, 3), {(6, 1)}), [])
         self.assertEqual(rows((6, None), {(6, 0)}), [])
+
+        # Mini Macho, Erpeto 14:38: the "+12" splash hid the last step of the
+        # count ("x7" last read "x4"); both totals still give the bids.
+        found = rows((6, 2), {(6, 0)}, (30, 24))
+        self.assertEqual([r["pillz"] for r in found], [[5, 2]])
+        # One total is enough to show that a count was cut off.
+        self.assertEqual(rows((6, 2), {(6, 0)}, (None, 24)), [])
+        self.assertEqual(rows((6, 4), {(6, 0)}, (30, 24)), [])     # the count is never too high
+
+    def test_board_read_after_our_next_bet_had_left(self):
+        """Mini Macho bids round 4 at once: the first board shows 0 pillz
+        where the engine gives 6. Only that number may be put back."""
+        from dataclasses import replace
+        from urban_rivals.engine import Move, resolve
+        before = State((Player(OURS, 12, 8, used=(0, 1)), Player(THEIRS, 12, 8, used=(0, 1))),
+                       leader=0, round=3, day=True)
+        after = resolve(before, Move(2, 2), Move(2, 3))
+        ours, theirs = after.players
+        self.assertEqual(ours.pillz, 6)
+        spent = ((None, None, 2, None), (None, None, 3, None))
+        def record(state, **kwargs):
+            with tempfile.TemporaryDirectory() as d:
+                return MatchRecorder(Path(d) / "m.jsonl").round("m", "efc", before, state, spent, **kwargs)
+        bet_out = replace(after, players=(replace(ours, pillz=0), theirs))
+        row = record(bet_out, pillz_seen=())
+        self.assertTrue(row["replays"])
+        self.assertEqual(row["corrected"], {"field": "after[0].pillz", "read": 0, "used": 6})
+        self.assertEqual(VodScanner._corrected(bet_out, row), after)
+        self.assertFalse(record(bet_out)["replays"])
+        # A lost round costs the same life with or without our Fury: 6 or 3
+        # pillz left, unless the HUD showed which during the clash.
+        lost = resolve(before, Move(2, 2), Move(2, 5))
+        lost_out = replace(lost, players=(replace(lost.players[0], pillz=0), lost.players[1]))
+        spent = ((None, None, 2, None), (None, None, 5, None))
+        self.assertFalse(record(lost_out, pillz_seen=())["replays"])
+        self.assertEqual(record(lost_out, pillz_seen={6})["corrected"]["used"], 6)
+        # Any other difference is a misread, not a bet.
+        spent = ((None, None, 2, None), (None, None, 3, None))
+        wrong = replace(after, players=(replace(ours, pillz=0, life=ours.life - 1), theirs))
+        self.assertFalse(record(wrong, pillz_seen={6})["replays"])
 
     def test_bottom_round_end_lives_need_two_equal_reads(self):
         reader = FakeReader([])
@@ -965,6 +1005,24 @@ class BottomRoundTests(unittest.TestCase):
         self.assertEqual([c.name for c in ours.hand], ["Betul", "Eeok Ld", "Kupanda Cr", "Pulp Ld"])
         self.assertEqual([c.name for c in theirs.hand], ["Leander", "Marina", "Saki", "Dark Nunavik"])
         self.assertEqual(board.state.leader, 1)     # the raised Dark Nunavik is their lead
+
+    def test_opponents_turn_label_beside_the_opponents_bar(self):
+        """"YOUR TURN" is bottom centre, but "OPPONENT'S TURN" is at the top,
+        in both the full-frame and the webcam-panel window."""
+        for name, boxes, banner in (("macho_r4_opponents_turn.jpg", "webcam", "ROUND 4/4 OPPONENT'S TURN"),
+                                    ("sapphire_opponents_turn.jpg", "full", "ROUND 3/4 OPPONENT'S TURN")):
+            with self.subTest(name):
+                reader, image = self.reader(name)
+                self.assertEqual(reader.banner(image), banner)
+                self.assertEqual(reader.bottom_boxes, boxes)
+
+    def test_heart_beside_a_one_digit_life_is_not_a_digit(self):
+        """The text vote took the heart after "7" for a 0 (70) and rejected
+        every board with a one-digit life."""
+        reader, image = self.reader("macho_r4_opponents_turn.jpg")
+        reader.banner(image)
+        self.assertEqual(reader._frame_resources(),
+                         {"opponent_life": 7, "opponent_pillz": 2, "our_pillz": 4, "our_life": 5})
 
     def test_ld_title_band(self):
         from urban_rivals.vision import normalize
