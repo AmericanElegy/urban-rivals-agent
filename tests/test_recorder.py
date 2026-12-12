@@ -98,6 +98,20 @@ class RecorderTests(unittest.TestCase):
         self.assertIs(entry["replays"], True)
         self.assertNotIn("corrected", clean)
 
+    def test_misread_bid_badge_corrected(self):
+        # Badge "x8" (bid 7) read "x3", "x6" read "x5", "x11" read "x1".
+        for bid, read in ((7, 2), (5, 4), (10, 0)):
+            after = resolve(START, Move(0, 1), Move(2, bid))
+            with tempfile.TemporaryDirectory() as d:
+                entry = MatchRecorder(Path(d) / "m.jsonl").round("m1", "vod", START, after, ((1, None, None, None), (None, None, read, None)))
+            self.assertEqual(entry["pillz"], [1, bid])
+            self.assertEqual(entry["corrected"], {"field": "bid[1]", "read": read, "used": bid})
+        # "x2" is read reliably: a bid of 2 that would fit is not assumed.
+        after = resolve(START, Move(0, 6), Move(2, 2))
+        with tempfile.TemporaryDirectory() as d:
+            entry = MatchRecorder(Path(d) / "m.jsonl").round("m1", "vod", START, after, ((6, None, None, None), (None, None, 1, None)))
+        self.assertEqual((entry["pillz"], entry["replays"]), ([6, 1], False))
+
     def test_bet_added_back_when_before_was_read_after_it(self):
         after = resolve(START, Move(0, 7), Move(2, 1))
         early = replace(START, players=(replace(START.players[0], pillz=5), START.players[1]))   # 12 - 7

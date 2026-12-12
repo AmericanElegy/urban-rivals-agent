@@ -105,10 +105,21 @@ def _confusions(value):
     return out
 
 
+# Bids come from the "xN" badge on a played card (N = bid + 1). Misreads seen on
+# video, badge read -> badge shown. Not "x1" -> "x2": those were read right, and
+# a neighbouring bid often fits the engine by accident.
+BADGE_MISREADS = {3: 8, 5: 6, 1: 11}
+
+
+def _bid_misreads(bid):
+    badge = BADGE_MISREADS.get(bid + 1)
+    return () if badge is None else (badge - 1,)
+
+
 def correct_misread(before: State, after: State, ours: Move, theirs: Move):
     """(before, after, ours, theirs, note) with the one change to one read value
     that lets the engine replay the round, when exactly one does; else None.
-    Changes tried: a confusable-digit swap, and a bet added back to pillz read
+    Changes tried: a confusable-digit swap, a misread bid badge, and a bet added back to pillz read
     after it was taken."""
     found = []
     for which, state in (("before", before), ("after", after)):
@@ -141,7 +152,7 @@ def correct_misread(before: State, after: State, ours: Move, theirs: Move):
                 if fury_fits(changed, ours, theirs, after):
                     found.append((changed, after, ours, theirs,
                                   {"field": f"before[{side}].pillz", "read": read, "used": value}))
-        for value in _confusions(move.pillz):
+        for value in _bid_misreads(move.pillz):
             o, t = (Move(ours.card, value), theirs) if side == 0 else (ours, Move(theirs.card, value))
             if fury_fits(before, o, t, after):
                 found.append((before, after, o, t, {"field": f"bid[{side}]", "read": move.pillz, "used": value}))

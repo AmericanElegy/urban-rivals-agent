@@ -1,4 +1,4 @@
-# Handoff: Urban Rivals Advisor (as of 2026-12-11)
+# Handoff: Urban Rivals Advisor (as of 2026-12-12)
 
 Read this first in a new chat. It lists where things stand, the rules, and what's next.
 
@@ -64,7 +64,13 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
    - A model on power, damage, stars, clan bonus, matchups, lead and round gained only +0.002 over random. That's noise.
    - "Plays like the Advisor, 20% of the time" gained +0.037, the best found. It needs a planner run per simulated move, too slow for rollouts.
    - So don't chase card prediction. After merging new video rows, refit the bids (`human-policy`) and check with `real-check`.
-5. **Video reader:** French client videos aren't supported yet.
+5. **Merge the Mini Macho videos (needs the user's OK).** All 20 were re-read on 2026-12-12 with the fixed reader (`9e94ede`: opponent's-turn label, heart beside the life number, bets that leave the counter early). 13 of them had also been read with the old reader: 189 rounds before, 241 now; round 3 went 33 to 59, round 4 went 8 to 18.
+   - Rows to merge: `local/vod-batch-macho-final/` (334 rounds, 278 of which the engine replays). It is `local/vod-batch-macho2/` with 6 misread bid badges corrected by `local/vod-tools/heal_bids.py`.
+   - Bids come from the "xN" badge on a played card (N = bid + 1). Only badge misreads seen on video are corrected (`BADGE_MISREADS` in `recorder.py`). "The only bid that fits" is not enough: in 2 of 8 rounds checked on video it was wrong.
+   - After merging: refit bids, then run `real-check` from the main folder.
+6. **WMDSapphire videos:** same screen layout, read with the old reader, so they miss rounds the same way, and their 133 rebuilt last rounds may hold bids that are too low for the loser. Re-reading them and replacing the merged rows needs the user's OK.
+7. **Older videos show cards with other stats than today's catalog** (Dark Lumia is 8/2 in one, 7/4 now). Those rounds don't replay and are left out of `real-check`.
+8. **Video reader:** French client videos aren't supported yet.
 
 ## Main files
 - `urban_rivals/vision.py`:
