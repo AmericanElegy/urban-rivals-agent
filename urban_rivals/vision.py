@@ -530,6 +530,12 @@ class CanvasReader:
             return self._read_resources(image,0)
         except RecognitionError as error:
             failure=error
+        # Before guessing a shift: on the Dec 2026 HUD a shifted box can cut
+        # "12" to "1" (live, 12 Dec 2026: 12 pillz advised on as 1).
+        located=self._located_resources(image)
+        if located is not None:
+            self._icons_hud=True
+            return located
         # A running-effect badge (e.g. "+1 HEAL - MAX 15") shifts a player's
         # resource pair sideways. Locate the pair from a recognized number and
         # require both shifted counters to read before accepting the shift.
@@ -538,10 +544,6 @@ class CanvasReader:
                 return self._read_resources(image,shift)
             except RecognitionError:
                 continue
-        located=self._located_resources(image)
-        if located is not None:
-            self._icons_hud=True
-            return located
         raise failure
 
     @staticmethod
@@ -923,7 +925,19 @@ class CanvasReader:
             return False
         r,g,b=p[...,0],p[...,1],p[...,2]
         lit=(((r>200)&(g>120)&(b<g*.55))|((b>190)&(b-r>45)&(g>140))).sum()*(1318/w)**2
-        return bool(lit<30)
+        if lit>=30:
+            return False
+        # Some cards have dark stars even in hand (Eyrton Cr, live 12 Dec
+        # 2026). In hand the power icon is blue and the damage icon red;
+        # played, both are black, and art left in colour shows at most one of
+        # the two (blue up to 111 px when red shows too; Eyrton Cr has 260).
+        import cv2
+        top,bottom=(.70,.91) if side==0 else (.27,.46)
+        icons=np.asarray(image.convert("RGB"))[int(top*h):int(bottom*h),int((x-.075)*w):int((x-.035)*w)]
+        hue,sat,val=(channel.astype("int16") for channel in cv2.split(cv2.cvtColor(icons,cv2.COLOR_RGB2HSV)))
+        blue=((hue>100)&(hue<125)&(sat>90)&(val>90)).sum()*(1318/w)**2
+        red=(((hue<6)|(hue>168))&(sat>150)&(val>100)).sum()*(1318/w)**2
+        return not (blue>=180 and red>=60)
 
     def played_pillz(self,image,x,side):
         """Read only verified dimmed-card markers, including the free pill.

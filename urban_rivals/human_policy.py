@@ -76,6 +76,8 @@ def _examples(rows, sides=(1,)):
             rounds_left = 5 - r["round"]
             leads = r["we_led"] if side == 0 else not r["we_led"]
             have = r["before"][side]["pillz"]
+            if have is None or bid > have:
+                continue                # one of the two was misread
             # Older rows do not list the cards already played; their card
             # choice is only known in round 1, when none are.
             used = r.get("used", [[], []] if r["round"] == 1 else None)

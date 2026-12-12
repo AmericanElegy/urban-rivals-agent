@@ -1111,6 +1111,30 @@ class BottomRoundTests(unittest.TestCase):
         self.assertEqual([[reader.grey_card(blue, x, side) for x in reader.CENTERS] for side in (0, 1)],
                          [[False] * 4, [False] * 4])
 
+    def test_dec_2026_hud_is_found_by_its_icons_before_a_shift_is_guessed(self):
+        # Live, 12 Dec 2026, round 1: a guessed shift cut their "12" to "1".
+        from PIL import Image
+        from urban_rivals.vision import CanvasReader
+        reader = CanvasReader(ocr=self.ocr)
+        image = Image.open(FRAMES / "browser_dec26_pillz_12.jpg").convert("RGB")
+        reader._resource_shifts = lambda image: self.fail("guessed a shift although the icons are there")
+        self.assertEqual(reader.read_resources(image),
+                         {"opponent_life": 14, "opponent_pillz": 12, "our_life": 14, "our_pillz": 12})
+
+    def test_dec_2026_card_in_hand_with_dark_stars_is_not_played(self):
+        # Live, 12 Dec 2026, round 4: their lead Eyrton Cr has dark stars but
+        # coloured icons. Taken for played, it hid both boards of the round.
+        from PIL import Image
+        from urban_rivals.vision import Catalog
+        from urban_rivals.vod import AdvisorReader
+        image = Image.open(FRAMES / "browser_dec26_dark_stars.jpg").convert("RGB")
+        reader = AdvisorReader(ocr=self.ocr, catalog=Catalog(allow_star_fallback=True))
+        self.assertEqual([[reader.grey_card(image, x, side) for x in reader.CENTERS] for side in (0, 1)],
+                         [[True, True, False, True], [False, True, True, True]])
+        board = reader.board(image, None, None, allow_mid_match=True)
+        self.assertEqual((board.state.round, board.state.leader, board.observed_card), (4, 1, 0))
+        self.assertEqual([(p.life, p.pillz) for p in board.state.players], [(7, 0), (10, 4)])
+
     def test_dec_2026_round_4_reads_grey_cards_and_last_rounds_winner(self):
         # Round 4 of a live match: played cards are grey with no pill marker,
         # the opponent's HUD is lit blue ("10", "0"), and round 3's winner

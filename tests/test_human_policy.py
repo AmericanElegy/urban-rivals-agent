@@ -53,6 +53,11 @@ class HumanPolicyTests(unittest.TestCase):
         ll = human_policy.log_likelihood(rows, human_policy.fit(rows))
         self.assertEqual((ll["moves"], ll["card_moves"]), (12, 4))
 
+    def test_bid_larger_than_the_pillz_read_is_skipped(self):
+        rows = habitual_matches(4)
+        misread = row("bad", 2, 1, 6, 5, True, [0])
+        self.assertEqual(human_policy.fit(rows + [misread]), human_policy.fit(rows))
+
     def test_samples_are_legal(self):
         model = human_policy.fit(habitual_matches(10))
         cards = tuple(Card(c["name"], c["power"], c["damage"], c["stars"], c["clan"]) for c in HAND)
