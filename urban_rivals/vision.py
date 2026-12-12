@@ -100,6 +100,9 @@ class LocalOCR:
             # Windows does not search; onnxruntime loads them from there.
             import onnxruntime
             getattr(onnxruntime,"preload_dlls",lambda:None)()
+            # onnxruntime 1.32 warns that no plugin CUDA device was found
+            # even though the built-in CUDA provider is used; hide warnings.
+            onnxruntime.set_default_logger_severity(3)
         self.model = _RememberedOCR(RapidOCR(det_use_cuda=cuda, cls_use_cuda=cuda, rec_use_cuda=cuda, intra_op_num_threads=2, inter_op_num_threads=1, det_limit_type="min", det_limit_side_len=192))
 
     def text(self, image, box, minimum=.85, first_line=False, detail=False):
