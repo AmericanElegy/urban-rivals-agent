@@ -1136,6 +1136,91 @@ class BottomRoundTests(unittest.TestCase):
         self.assertEqual((second.state.round, second.state.leader, second.observed_card), (2, 1, 3))
         self.assertEqual(second.state.players[1].hand[3].name, "Tør")
 
+    def test_dec_2026_covered_or_misread_title_is_named_from_the_rest_of_the_card(self):
+        # Live, 13 Dec 2026: Nox Ld read "01XON", then a pop-up put "Wave"
+        # over it; a long club name covered "Marmalady" ("ECR"). The next
+        # round Slatter's blue clan symbols hid that it had been played.
+        from PIL import Image
+        from urban_rivals.vision import Catalog
+        from urban_rivals.vod import AdvisorReader
+        catalog = Catalog(allow_star_fallback=True)
+        def boards(*names):
+            reader, previous, out = AdvisorReader(ocr=self.ocr, catalog=catalog), None, []
+            for name in names:
+                board = reader.board(Image.open(FRAMES / f"browser_dec26_{name}.jpg").convert("RGB"),
+                                     previous, allow_mid_match=True)
+                previous = board.state
+                out.append(board)
+            return out
+        for board in boards("nox_ld", "popup_wave"):
+            self.assertEqual([c.name for c in board.state.players[1].hand],
+                             ["Kid Teleon", "Mighty Kyrioz", "Nox Ld", "Stoyan"])
+        first, second = boards("covered_title", "grey_clan_icons")
+        self.assertEqual(first.state.players[1].hand[0].name, "Marmalady")
+        self.assertEqual((second.state.round, second.observed_card), (2, 1))
+        self.assertEqual([p.used for p in second.state.players], [(0,), (2,)])
+
+    def test_dec_2026_short_named_special_frame_lead(self):
+        # Live, 13 Dec 2026: the special frame has no white disc and "TOR" was
+        # too short for the name check, so we seemed to lead round 1, and all
+        # of round 2 waited for a lead card that was not coming.
+        from dataclasses import replace
+        from PIL import Image
+        from urban_rivals.vision import Catalog
+        from urban_rivals.vod import AdvisorReader
+        reader = AdvisorReader(ocr=self.ocr, catalog=Catalog(allow_star_fallback=True))
+        def board(name, previous=None):
+            image = Image.open(FRAMES / f"browser_dec26_{name}.jpg").convert("RGB")
+            return reader.board(image, previous, allow_mid_match=True)
+        first = board("foil_tor_lead")
+        self.assertEqual((first.state.leader, first.observed_card), (1, 3))
+        missed = replace(first.state, leader=0)
+        self.assertIsNone(board("we_lead_r2", missed))
+        self.assertIsNone(board("we_lead_r2", missed))
+        second = board("we_lead_r2", missed)
+        self.assertEqual((second.state.round, second.state.leader, second.observed_card), (2, 0, None))
+
+    def test_dec_2026_red_frame_card_in_hand_is_not_played(self):
+        # Live, 12 Dec 2026: Dark Nunavik's red frame has few lit star pixels.
+        from PIL import Image
+        from urban_rivals.vision import Catalog
+        from urban_rivals.vod import AdvisorReader
+        reader = AdvisorReader(ocr=self.ocr, catalog=Catalog(allow_star_fallback=True))
+        image = Image.open(FRAMES / "browser_dec26_red_frame_hand.jpg").convert("RGB")
+        board = reader.board(image, None, allow_mid_match=True)
+        self.assertEqual((board.state.round, [p.used for p in board.state.players]), (1, [(), ()]))
+
+    def test_dec_2026_star_level_settled_by_the_ability(self):
+        # Live, 13 Dec 2026: one star counted on a two-star special frame;
+        # all three levels of A. Li-Huo are 8/1.
+        from PIL import Image
+        from urban_rivals.vision import Catalog
+        from urban_rivals.vod import AdvisorReader
+        reader = AdvisorReader(ocr=self.ocr, catalog=Catalog(allow_star_fallback=True))
+        image = Image.open(FRAMES / "browser_dec26_foil_li_huo.jpg").convert("RGB")
+        board = reader.board(image, None, allow_mid_match=True)
+        card = board.state.players[1].hand[0]
+        self.assertEqual((card.name, card.stars, card.ability[0].amount), ("A. Li-Huo", 2, 4))
+        # A missed first line must not turn one level into another.
+        burdock = reader.catalog.star_catalog.resolve("Burdock", 3, 7, 4)
+        read = lambda: ["Stop Opp.Ability", "Opp.Bonus Stop Opp.Ability"]
+        self.assertEqual(reader.catalog.star_catalog.by_ability(burdock, read).level, 3)
+
+    def test_cards_changed_in_the_live_game(self):
+        from urban_rivals.star_catalog import StarCatalog
+        catalog = StarCatalog()
+        self.assertEqual(catalog.resolve("Dark Kalaa", 2, 6, 3).card.ability[0].stat, "regen")
+        self.assertEqual(catalog.resolve("Dunkelstern", 3, 8, 4).card.ability[0].minimum, 3)
+        self.assertEqual(catalog.resolve("Dunkelstern", 3).damage, 4)
+        # Matches recorded before the change keep the card they were played with.
+        self.assertEqual(catalog.resolve("Dunkelstern", 3, 8, 3).card.ability[0].minimum, 1)
+
+    def test_card_text_must_match_by_its_own_ability(self):
+        from urban_rivals.star_catalog import StarCatalog
+        catalog = StarCatalog()
+        self.assertEqual(catalog.by_face("Day:-2OppPilz. Min0 Bet>3Pillz:+3Life", 8, 4, 4).name, "Nox Ld")
+        self.assertIsNone(catalog.by_face("Bet>3Pillz:+3Life", 8, 4, 4))
+
     def test_dec_2026_card_in_hand_with_dark_stars_is_not_played(self):
         # Live, 12 Dec 2026, round 4: their lead Eyrton Cr has dark stars but
         # coloured icons. Taken for played, it hid both boards of the round.

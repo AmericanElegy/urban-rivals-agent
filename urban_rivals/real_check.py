@@ -16,6 +16,7 @@ from collections import defaultdict
 from pathlib import Path
 
 from .engine import Player, State
+from .recorder import row_effects
 from .vision import Catalog, RecognitionError
 
 
@@ -23,10 +24,29 @@ def _cards(hand, day, catalog):
     return tuple(catalog.identify(c["name"], day, (c["power"], c["damage"], c["stars"])) for c in hand)
 
 
+def row_state(row, which, hands, start=None, last_won=None):
+    """The board "before" or "after" a recorded round. start: the match's
+    round 1 "before" (abilities count the life and pillz lost since then)."""
+    used = [tuple(u) for u in row["used"]]
+    if which == "after":
+        used = [u + (row["played"][i],) for i, u in enumerate(used)]
+    won = last_won or [r.get("last_won") for r in row[which]]
+    return State(tuple(Player(hands[i], r["life"], r["pillz"], used[i], won[i], row_effects(r),
+                              start[i]["life"] if start else None, start[i]["pillz"] if start else None)
+                       for i, r in enumerate(row[which])),
+                 0 if row["we_led"] else 1, row["round"] + (which == "after"), row["day"])
+
+
+def starts(rows):
+    """{match: what both players began round 1 with}"""
+    return {r["match"]: r["before"] for r in rows if r.get("type", "round") == "round" and r["round"] == 1}
+
+
 def boards(rows, catalog=None):
     """(row, State) for each replayed round whose cards the catalog knows."""
     catalog = catalog or Catalog(allow_star_fallback=True)
     last_won = {}
+    begin = starts(rows)
     out = []
     for row in sorted(rows, key=lambda r: (r["match"], r["round"])):
         key = row["match"]
@@ -36,9 +56,7 @@ def boards(rows, catalog=None):
             continue
         try:
             hands = [_cards(h, row["day"], catalog) for h in row["hands"]]
-            players = tuple(Player(hands[s], row["before"][s]["life"], row["before"][s]["pillz"],
-                                   tuple(row["used"][s]), won[s]) for s in (0, 1))
-            state = State(players, 0 if row["we_led"] else 1, row["round"], row["day"])
+            state = row_state(row, "before", hands, begin.get(key), won)
         except (RecognitionError, ValueError, KeyError):
             continue
         out.append((row, state))

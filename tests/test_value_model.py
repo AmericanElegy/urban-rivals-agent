@@ -246,6 +246,44 @@ class HumanOpponentTests(unittest.TestCase):
         self.assertIn("best", out)
 
 
+class PracticeHandTests(unittest.TestCase):
+    def test_hands_come_from_recorded_matches(self):
+        import json
+        import random
+        import tempfile
+        from pathlib import Path
+        from urban_rivals.selfplay import HandPool
+        card = lambda name, power, damage, stars: {"name": name, "power": power, "damage": damage, "stars": stars}
+        ours = [card("Felynn", 8, 4, 3), card("Fowl", 7, 4, 3), card("Rodsey", 8, 1, 2), card("Tuck", 7, 4, 3)]
+        theirs = [card("Moriadanov", 8, 1, 2), card("Dr Sheleto", 6, 3, 2), card("Pr Vronkxxt", 9, 2, 3), card("X-0DUS", 7, 6, 4)]
+        odd = [card("No Such Card", 9, 9, 5)] + ours[1:]
+        rows = [{"type": "round", "match": m, "round": 1, "hands": hands, "before": [{"life": 14, "pillz": 12}] * 2}
+                for m, hands in (("a", [ours, theirs]), ("b", [ours, odd]))]
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "matches.jsonl"
+            path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+            pool = HandPool(path)
+        known = pool.hands[False] + pool.hands[True]
+        self.assertEqual({frozenset(c.name for c in h) for h in known},
+                         {frozenset(c["name"] for c in ours), frozenset(c["name"] for c in theirs)})
+        pool.hands = {False: known, True: known}
+        rng, lone = random.Random(1), 0
+        for _ in range(200):
+            for player in pool.deal(rng):
+                self.assertEqual((player.life, player.pillz, player.start_life), (14, 12, 14))
+                self.assertEqual(len({c.name for c in player.hand}), 4)
+                clans = [c.clan for c in player.hand]
+                lone += any(clans.count(c) == 1 for c in clans)
+        self.assertGreater(lone, 50)        # a lone-clan card: never dealt before
+        self.assertTrue(all(p.hand in known for _ in range(20) for p in pool.deal(rng, test=True)))
+
+    def test_without_matches_the_old_random_hands(self):
+        import random
+        from urban_rivals.selfplay import HandPool
+        player = HandPool("no such file")
+        self.assertEqual([p.life for p in player.deal(random.Random(1))], [12, 12])
+
+
 if __name__ == "__main__":
     unittest.main()
 

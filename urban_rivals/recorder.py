@@ -188,9 +188,24 @@ def restore_bet(before: State, after: State, ours: Move, theirs: Move, seen=()):
     return replace(after, players=players), {"field": "after[0].pillz", "read": read, "used": value}
 
 
+def _with_effects(state: State, effects) -> State:
+    return replace(state, players=tuple(replace(p, effects=e) for p, e in zip(state.players, effects)))
+
+
+def _engine_effects(before: State, ours: Move, theirs: Move, after: State):
+    """The running effects every fit of this round leaves, per player; None
+    when the fits leave different ones."""
+    left = {tuple(p.effects for p in
+                  resolve(before, replace(ours, fury=f0), replace(theirs, fury=f1)).players)
+            for f0, f1 in fury_fits(before, ours, theirs, after) or ()}
+    return left.pop() if len(left) == 1 else None
+
+
 class MatchRecorder:
     def __init__(self, path: str | Path):
         self.path = Path(path)
+        # (match, round) -> running effects the engine says that round starts with.
+        self._running: tuple = (None, None, None)
 
     def _write(self, entry: dict) -> None:
         try:
@@ -219,6 +234,8 @@ class MatchRecorder:
             return None
         ours_i, theirs_i = (next(iter(s)) for s in new)
         ours_p, theirs_p = spent[0][ours_i], spent[1][theirs_i]
+        if self._running[:2] == (match_id, before.round):
+            before = _with_effects(before, self._running[2])
         fury = (None, None)
         day_inferred, corrected = False, None
         if ours_p is not None and theirs_p is not None:
@@ -245,6 +262,15 @@ class MatchRecorder:
                                            pillz_seen)
                     if restored is not None:
                         (after, corrected), replays = restored, True
+            if replays:
+                # The board reader worked the running effects out from its first
+                # reading of the round. Where that was corrected, or two outcomes
+                # fitted, it may have kept the wrong ones (a Poison from a card
+                # that lost: seen in a video, 13 Dec 2026).
+                running = _engine_effects(before, Move(ours_i, ours_p), Move(theirs_i, theirs_p), after)
+                if running is not None:
+                    after = _with_effects(after, running)
+                    self._running = (match_id, before.round + 1, running)
             fury = infer_fury(before, Move(ours_i, ours_p), Move(theirs_i, theirs_p), after)
             if fury_known is not None:
                 fury = tuple(fury_known)

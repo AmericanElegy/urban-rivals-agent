@@ -18,6 +18,15 @@ from .engine import Card, Effect, parse_effect
 from .card_text import annotate
 
 
+# Cards the live game prints differently from the saved official pages:
+# (name, level) -> what changed. An old version with other stats stays known,
+# for recorded matches from before the change.
+LIVE_CHANGES = {
+    ("Dark Kalaa", 2): {"ability": "Defeat: Regen 1, Max 12"},                    # video, 12/25
+    ("Dunkelstern", 3): {"damage": 4, "ability": "Repris.: Toxin 1, Min 3"},      # live, 10 Dec 2026
+}
+
+
 def _normalize(text: str) -> str:
     from .vision import PLAIN_LETTERS      # the same letters as the on-screen names
     text = unicodedata.normalize("NFKD", text.casefold().translate(PLAIN_LETTERS))
@@ -72,7 +81,14 @@ class StarCatalog:
             if not levels:
                 continue
             max_level = max(int(lvl.get("level", 1)) for lvl in levels)
+            versions = []
             for lvl in levels:
+                change = LIVE_CHANGES.get((lvl.get("name"), lvl.get("level")))
+                if change is None or "power" in change or "damage" in change:
+                    versions.append(lvl)
+                if change is not None:          # last, so it is the level's current version
+                    versions.append({**lvl, **change})
+            for lvl in versions:
                 name = str(lvl.get("name", "")).strip()
                 if not name:
                     continue
@@ -135,6 +151,52 @@ class StarCatalog:
 
     def evolutions(self, name: str) -> list[StarEvolution]:
         return list(self._by_name.get(_normalize(name), ()))
+
+    def by_face(self, text: str, power: int, damage: int, stars: int | None) -> StarEvolution | None:
+        """The one card level with these printed numbers whose ability reads
+        like the first part of `text` (the clan bonus follows it): for a title
+        that is covered or misread. The ability must match by itself: cards of
+        a clan share the bonus, so Nox Ld passed for Talhia on the whole text."""
+        read = _normalize(text)
+        scored = []
+        for evos in self._by_name.values():
+            for e in evos:
+                if (e.power, e.damage) != (power, damage) or stars not in (None, e.level):
+                    continue
+                ability, bonus = _normalize(e.ability_text), _normalize(e.bonus_text)
+                if len(ability) < 6 or len(read) <= len(bonus):
+                    continue
+                first = read[:len(read) - len(bonus)] if bonus else read
+                last = read[len(read) - len(bonus):] if bonus else ""
+                score = difflib.SequenceMatcher(None, first, ability, autojunk=False).ratio()
+                if difflib.SequenceMatcher(None, last, bonus, autojunk=False).ratio() >= .7:
+                    scored.append((score, len(scored), e))
+        scored.sort(reverse=True, key=lambda row: row[:2])
+        if not scored or scored[0][0] < .75 or (len(scored) > 1 and scored[0][0] - scored[1][0] < .1):
+            return None
+        return scored[0][2]
+
+    def by_ability(self, evo: StarEvolution, read) -> StarEvolution:
+        """`evo`, or the level of the same card with the same printed power
+        and damage whose ability is the one read. read() returns readings of
+        the card's text; only called when levels differ in nothing else.
+        The numbers in the text must be exactly the other level's and not
+        this one's: words alone mislead when the first line is missed
+        (Burdock's "After ...: Stop Opp. Bonus" read as "Opp. Bonus")."""
+        twins = [e for e in self._by_name[evo.norm_name]
+                 if (e.power, e.damage) == (evo.power, evo.damage) and e.ability_text != evo.ability_text]
+        numbers = lambda text: re.findall(r"\d", _normalize(text).replace("0pp", "opp"))
+        own = numbers(evo.ability_text + evo.bonus_text)
+        twins = [e for e in twins if numbers(e.ability_text + e.bonus_text) != own]
+        if not twins:
+            return evo
+        for text in read():
+            fits = [e for e in twins if numbers(e.ability_text + e.bonus_text) == numbers(text)
+                    and difflib.SequenceMatcher(None, _normalize(text), _normalize(e.ability_text + e.bonus_text),
+                                                autojunk=False).ratio() >= .8]
+            if len(fits) == 1:
+                return fits[0]
+        return evo
 
     def resolve(
         self,

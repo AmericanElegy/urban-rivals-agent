@@ -1,9 +1,9 @@
 """Self-play: generate training positions and compare planners.
 
-`generate` deals random decks from the card catalog (two clans, two cards
-each, so clan bonuses are live as in real decks), plays whole matches with the
-rollout policy and records every round's position with the final result. Both
-seats are recorded, so the data is balanced. CPU only; spread over cores.
+`generate` deals hands like the ones real players brought (see HandPool),
+plays whole matches with the rollout policy and records every round's position
+with the final result. Both seats are recorded, so the data is balanced. CPU
+only; spread over cores.
 
 `arena` plays deals from both seats between two valuation methods for the
 planner (e.g. the trained model against rollouts) and reports the score.
@@ -13,12 +13,18 @@ from __future__ import annotations
 from concurrent.futures import ProcessPoolExecutor
 import math
 import os
+from pathlib import Path
 import random
 import time
+import zlib
 
 from .engine import Move, Player, State, resolve
 from .planner import _final, rollout_move
 from .value_model import WIDTH, features, mirrored
+
+
+MATCHES = Path("local") / "matches.jsonl"
+HELD_OUT = 5      # one real match in five is kept for duels, never trained on
 
 
 def card_pool():
@@ -33,6 +39,93 @@ def card_pool():
 def deal(rng: random.Random, pool) -> tuple:
     clans = rng.sample(sorted(pool), 2)
     return tuple(rng.sample(pool[clans[0]], 2) + rng.sample(pool[clans[1]], 2))
+
+
+class HandPool:
+    """Hands and starting life for practice matches.
+
+    Until 13 Dec 2026 every hand was two cards of each of two clans, all at
+    full stars, and every match began at 12 life. Only 15% of the hands in
+    recorded matches look like that (33% are one clan, 30% three and one), 84%
+    hold a card below full stars, and most matches begin at 14.
+
+    So half the hands are real ones, 30% are real ones with one or two cards
+    swapped for another of the same clan, and 20% are random cards in a real
+    hand's clan shape. Without recorded matches: the old random hands.
+    `test` deals only held-out real hands, for duels."""
+
+    def __init__(self, matches: str | Path | None = None):
+        from .recorder import load_rounds
+        from .star_catalog import StarCatalog
+        self.random = card_pool()
+        self.hands = {False: [], True: []}
+        self.lives = [12]
+        path = Path(matches or os.environ.get("UR_AGENT_MATCHES") or MATCHES)
+        rows = load_rounds(path) if path.exists() else []
+        if not rows:
+            return
+        catalog = StarCatalog()
+        self.by_clan: dict[str, list] = {}
+        for name in sorted(catalog._by_name):
+            for evo in catalog._by_name[name]:
+                # Nobody brings a five-star card at one star.
+                if evo.ability_parsed and evo.bonus_parsed and evo.level >= evo.max_level - 2:
+                    self.by_clan.setdefault(evo.clan, []).append(evo.card)
+        seen, lives = set(), []
+        for row in rows:
+            if row["match"] in seen:
+                continue
+            seen.add(row["match"])
+            # By match, so a match's two hands stay together on one side.
+            held = zlib.crc32(row["match"].encode()) % HELD_OUT == 0
+            if row["round"] == 1:
+                lives += [r["life"] for r in row["before"] if r["life"] in (12, 14)]
+            for hand in row["hands"]:
+                evos = [catalog.resolve(c["name"], c["stars"], c["power"], c["damage"]) for c in hand]
+                if all(e and (e.power, e.damage) == (c["power"], c["damage"]) and e.ability_parsed and e.bonus_parsed
+                       for e, c in zip(evos, hand)):
+                    self.hands[held].append(tuple(e.card for e in evos))
+        # A streamer's deck comes back for dozens of matches: each different
+        # hand counts once, and no test hand is also trained on.
+        key = lambda hand: tuple(sorted((c.name, c.stars) for c in hand))
+        test = {key(h): h for h in self.hands[True]}
+        train = {key(h): h for h in self.hands[False] if key(h) not in test}
+        self.hands = {False: [train[k] for k in sorted(train)], True: [test[k] for k in sorted(test)]}
+        self.lives = lives or [12]
+
+    def _hand(self, rng: random.Random, test: bool) -> tuple:
+        if not self.hands[test]:
+            return deal(rng, self.random)
+        hand = list(rng.choice(self.hands[test]))
+        kind = rng.random()
+        if test or kind < .5:
+            return tuple(hand)
+        for i in (range(4) if kind >= .8 else rng.sample(range(4), rng.choice((1, 2)))):
+            names = {c.name for j, c in enumerate(hand) if j != i}
+            options = [c for c in self.by_clan.get(hand[i].clan, ()) if c.name not in names]
+            if options:
+                hand[i] = rng.choice(options)
+        if kind >= .8:      # the same clan shape with other clans
+            clans = sorted({c.clan for c in hand})
+            swap = dict(zip(clans, rng.sample([c for c, v in sorted(self.by_clan.items()) if len(v) >= 8], len(clans))))
+            out = []
+            for c in hand:
+                out.append(rng.choice([x for x in self.by_clan[swap[c.clan]] if x.name not in {y.name for y in out}]))
+            hand = out
+        rng.shuffle(hand)
+        return tuple(hand)
+
+    def deal(self, rng: random.Random, test: bool = False) -> tuple[Player, Player]:
+        life = rng.choice(self.lives)
+        return tuple(Player(self._hand(rng, test), life, 12, start_life=life, start_pillz=12) for _ in range(2))
+
+
+def hand_pool() -> HandPool:
+    """This process's pool (reading the matches takes a few seconds)."""
+    global _POOL_CACHE
+    if _POOL_CACHE is None:
+        _POOL_CACHE = HandPool()
+    return _POOL_CACHE
 
 
 def play(rng: random.Random, state: State) -> tuple[list[State], float] | None:
@@ -79,7 +172,6 @@ HUMAN = "human"   # in place of a model path: the opponent fitted on real player
 
 def _human_policy_path():
     """UR_AGENT_HUMAN_POLICY (inherited by worker processes) overrides the default file."""
-    from pathlib import Path
     from . import human_policy
     return Path(os.environ.get("UR_AGENT_HUMAN_POLICY") or human_policy.DEFAULT_PATH)
 
@@ -125,17 +217,13 @@ def _use_model(model: str) -> None:
 
 def _chunk(args):
     seed, games, model, opponent = (*args, None, None)[:4]
-    global _POOL_CACHE
-    if _POOL_CACHE is None:
-        _POOL_CACHE = card_pool()
+    pool = hand_pool()
     if model is not None:
         _use_model(model)
     rng = random.Random(seed)
     xs, ys = [], []
     for _ in range(games):
-        start = State((Player(deal(rng, _POOL_CACHE), 12, 12),
-                       Player(deal(rng, _POOL_CACHE), 12, 12)),
-                      leader=rng.randrange(2), day=rng.random() < .5)
+        start = State(pool.deal(rng), leader=rng.randrange(2), day=rng.random() < .5)
         model_seat = rng.randrange(2)
         try:
             if model is None:
@@ -203,18 +291,17 @@ def arena(deals: int = 50, seed: int = 7, candidate: str | None = None, promote:
     if value_model.load(candidate) is None:
         raise ValueError(f"No trained candidate model at {candidate}")
     rng = random.Random(seed)
-    pool = card_pool()
+    pool = hand_pool()
     planner.enable_parallel()   # the rollout side uses every core, as in the bridge
     score = []
     saved = {k: os.environ.get(k) for k in ("UR_AGENT_VALUE", "UR_AGENT_VALUE_MODEL")}
     os.environ["UR_AGENT_VALUE_MODEL"] = candidate
     try:
         for _ in range(deals):
-            hands = (deal(rng, pool), deal(rng, pool))
+            players = pool.deal(rng, test=True)
             leader = rng.randrange(2)
             for model_seat in (0, 1):
-                state = State((Player(hands[0], 12, 12), Player(hands[1], 12, 12)),
-                              leader=leader, day=True)
+                state = State(players, leader=leader, day=True)
                 try:
                     while not state.terminal:
                         moves = [None, None]
@@ -250,15 +337,13 @@ def arena(deals: int = 50, seed: int = 7, candidate: str | None = None, promote:
 def _duel_deal(args):
     """One deal played twice, each model on each seat; returns model A's two scores."""
     seed, a, b = args
-    global _POOL_CACHE
-    if _POOL_CACHE is None:
-        _POOL_CACHE = card_pool()
+    pool = hand_pool()
     rng = random.Random(seed)
-    hands = (deal(rng, _POOL_CACHE), deal(rng, _POOL_CACHE))
+    players = pool.deal(rng, test=True)
     leader, day = rng.randrange(2), rng.random() < .5
     scores = []
     for a_seat in (0, 1):
-        state = State((Player(hands[0], 12, 12), Player(hands[1], 12, 12)), leader=leader, day=day)
+        state = State(players, leader=leader, day=day)
         try:
             while not state.terminal:
                 lead = state.leader
@@ -331,7 +416,6 @@ def improve(generations: int = 3, games: int = 25_000, shards: int = 5, workers:
     improved. The previous live model is kept as value_model-gen<N>.npz.
     """
     import shutil
-    from pathlib import Path
     from . import value_model
     from .train_value import train
     if opponent not in ("self", HUMAN):

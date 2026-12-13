@@ -92,11 +92,11 @@ class ProtocolTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_frame(bad,now=105)
 
-    def test_catalog_is_exact_and_day_restricted(self):
+    def test_catalog_is_exact(self):
         c=Catalog()
         self.assertEqual(c.identify("GRAFF CR",True).stars,1)
         self.assertEqual(c.identify("Vermyn Noël",True).name,"Vermyn Noel")
-        for name,day in (("Graff",True),("Cooak",None),("Unknown",True)):
+        for name,day in (("Graff",True),("Unknown",True)):
             with self.assertRaises(RecognitionError):
                 c.identify(name,day)
 

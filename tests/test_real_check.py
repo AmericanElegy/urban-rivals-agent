@@ -17,6 +17,15 @@ class RealCheckTests(unittest.TestCase):
         self.assertEqual([(p.life, p.pillz) for p in state.players], [(14, 12), (14, 12)])
         self.assertEqual(state.players[1].hand[0].name, "Peeler")
 
+    def test_later_rounds_keep_the_start_and_running_effects(self):
+        # "Per life lost" counts from round 1, and a Poison still runs.
+        poison = {"kind": "poison", "slot": "poison", "life": -1, "pillz": 0, "minimum": 3, "maximum": 10000, "owner": 1}
+        second = dict(ROW, round=2, we_led=False, used=[[3], [1]], played=[0, 0],
+                      before=[dict(ROW["after"][0], effects=[poison]), ROW["after"][1]])
+        _, state = real_check.boards([ROW, second])[1]
+        self.assertEqual([(p.life, p.start_life, p.start_pillz) for p in state.players], [(14, 14, 12), (8, 14, 12)])
+        self.assertEqual([len(p.effects) for p in state.players], [1, 0])
+
     def test_scores_agreement_against_the_real_moves(self):
         # The planner "picks" card 3 for both sides: our real card was 3 (won
         # the round), theirs was 1.

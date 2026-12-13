@@ -45,8 +45,7 @@
       "stars": 2,
       "clan": "GhosTown",
       "ability": "Asymmetry: Power And Damage +3",
-      "bonus": "Day: Power And Damage +1",
-      "day_only": true
+      "bonus": "Day: Power And Damage + 1 / Night: -1 Opp Pow. And Damage, Min 1"
     },
     {
       "name": "Taurite",
@@ -55,8 +54,7 @@
       "stars": 3,
       "clan": "GhosTown",
       "ability": "Unison: Attack +16",
-      "bonus": "Day: Power And Damage +1",
-      "day_only": true
+      "bonus": "Day: Power And Damage + 1 / Night: -1 Opp Pow. And Damage, Min 1"
     },
     {
       "name": "Dr Web Ld",
@@ -3385,7 +3383,7 @@
       "damage": 7,
       "stars": 5,
       "clan": "Junkz",
-      "ability": "Day: Cancel Opp. Power Modif.",
+      "ability": "Day: Cancel Opp. Power Modif. / Night: -2 Opp Power, Min 6",
       "bonus": "Attack +8"
     },
     {
@@ -22114,7 +22112,7 @@
       "damage": 6,
       "stars": 5,
       "clan": "Oculus",
-      "ability": "Infiltrates(GHEIST|Huracan|Rescue|or Riots): Growth: Attack +2",
+      "ability": "Infiltrates(GHEIST|Huracan|Rescue|Riots): Growth: Attack +2",
       "bonus": "Infiltrated"
     },
     {
@@ -22267,7 +22265,7 @@
       "damage": 6,
       "stars": 4,
       "clan": "Oculus",
-      "ability": "Infiltrates(Montana|Sakrohm|Sentinel|or Uppers): Equalizer: Attack +3",
+      "ability": "Infiltrates(Montana|Sakrohm|Sentinel|Uppers): Equalizer: Attack +3",
       "bonus": "Infiltrated"
     },
     {

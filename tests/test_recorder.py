@@ -135,6 +135,26 @@ class RecorderTests(unittest.TestCase):
             entry = MatchRecorder(Path(d) / "m.jsonl").round("m1", "vod", START, after, ((6, None, None, None), (None, None, 1, None)))
         self.assertEqual((entry["pillz"], entry["replays"]), ([6, 1], False))
 
+    def test_poison_from_a_misread_bid_is_dropped_with_it(self):
+        # Video, 13 Dec 2026: our bid 7 was first read as 2, so the Poison of
+        # the card we beat seemed to be running, in this row and the next.
+        poisoner = Card("P", 7, 2, 3, "Y", (), parse_effect("Poison 2, Min 3"))
+        start = State((Player(OURS, 14, 12), Player((poisoner,) + THEIRS[1:], 14, 12)), leader=0, day=True)
+        seen = resolve(start, Move(0, 7), Move(0, 6))
+        poison = resolve(start, Move(0, 2), Move(0, 6)).players[0].effects
+        self.assertTrue(poison and not seen.players[0].effects)
+        wrong = replace(seen, players=(replace(seen.players[0], effects=poison), seen.players[1]))
+        with tempfile.TemporaryDirectory() as d:
+            rec = MatchRecorder(Path(d) / "m.jsonl")
+            first = rec.round("m1", "vod", start, wrong, ((2, None, None, None), (6, None, None, None)))
+            later = resolve(seen, Move(1, 1), Move(2, 0))
+            later = replace(later, players=(replace(later.players[0], effects=poison), later.players[1]))
+            second = rec.round("m1", "vod", wrong, later, ((7, 1, None, None), (6, None, 0, None)))
+        self.assertEqual(first["corrected"]["used"], 7)
+        self.assertNotIn("effects", first["after"][0])
+        self.assertNotIn("effects", second["before"][0])
+        self.assertIs(second["replays"], True)
+
     def test_bet_added_back_when_before_was_read_after_it(self):
         after = resolve(START, Move(0, 7), Move(2, 1))
         early = replace(START, players=(replace(START.players[0], pillz=5), START.players[1]))   # 12 - 7

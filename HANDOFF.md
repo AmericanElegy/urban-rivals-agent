@@ -1,4 +1,4 @@
-# Handoff: Urban Rivals Advisor (as of 2026-12-12)
+# Handoff: Urban Rivals Advisor (as of 2026-12-13)
 
 Read this first in a new chat. It lists where things stand, the rules, and what's next.
 
@@ -21,10 +21,11 @@ Read this first in a new chat. It lists where things stand, the rules, and what'
 - CI (`.github/workflows/checks.yml`) runs once per commit, skipping `claude/vod-gaps`. The last run passed.
 
 ## What's not in git (only on Anti-Surfboard, in `local/`)
-- `matches.jsonl`: about 4,700 rows (videos + live matches; backup from before Mini Macho: `matches.before-macho.jsonl`).
+- `matches.jsonl`: about 4,850 rows (videos + live matches). The live server adds rows while the user plays, so never overwrite it from an old copy; `local/vod-tools/fix_knockouts.py` shows the safe way. Latest backup: `matches.before-knockouts.jsonl`.
 - `value_model.npz`: the live model (backup: `value_model.before-sapphire.npz`).
-- `human_policy.json`: the human-style opponent model, bids refit on 3,114 moves (2026-12-12, Mini Macho included).
+- `human_policy.json`: the human-style opponent model, bids refit on 3,204 moves (2026-12-13).
 - `advisor-frames/`: every live Advisor frame with what it read (`readings.jsonl`).
+- `session-report.md`: the match report, rewritten after each match.
 - `failures/`: saved frames from failed live reads.
 - `ADVISOR-STATUS.md`: the longer status write-up.
 
@@ -40,6 +41,14 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
   - a green HUD, shown while Moriadanov's Mindwipe drains a player 1 life and 1 pill per round, also when the Advisor joins mid-match;
   - cards with blue stars, like Mighty Kyrioz, were taken for played cards;
   - no advice when the user leads round 4 and the game goes straight to the stake panel (commit `950885c`). This one has not been seen live yet.
+- Fixed on 2026-12-13, from the user's own matches (**restart the server to get these**):
+  - win chance stuck at 0% or 100% when a side's strongest card left has no clan partner (the model got an input of -1,000,000; about 1 board in 9);
+  - no advice when the opponent leads with Tør (the ø was dropped), or leads round 1 with a short-named card in a special frame;
+  - a card title covered by a long club name or a pop-up: the card is now named from its power, damage, stars and ability text (`card_by_face`);
+  - a played card whose ability text has blue clan symbols (Slatter) was taken for unplayed;
+  - a missed opponent lead no longer silences the whole next round;
+  - card data: Dunkelstern and Dark Kalaa changed in the live game (`LIVE_CHANGES` in `star_catalog.py`); Cooak, Taurite, Zet, Dark Solomon and Dark Carlos had wrong ability or bonus text. 83 cards seen live were compared with our data (`local/vod-tools/card_text_check.py`).
+- **Match report:** `Session-Report.ps1 -Hours 12` compares the Advisor's suggestion with what was played, round by round.
 - The only live errors left are single frames caught mid-animation, which the Advisor skips.
 
 **Model:**
@@ -54,10 +63,13 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
   | Round 3 | 60% | 50% |
 
   Players won 52.8% of rounds when they played its card and 47.3% when they didn't.
+  **These figures are out of date:** they were measured with the stuck win chance, and with boards that left out running effects and starting life. Both are fixed; rerun `real-check`.
+- **Practice hands were unrealistic (found 2026-12-13).** Self-play always dealt two cards from each of two clans, at full stars, from 12 life. Only 15% of real hands have that shape, and most matches start at 14. `HandPool` in `selfplay.py` now deals real hands and variations of them, and keeps one match in five for testing only. So "retraining has stopped improving it" was only ever tested on the old hands.
 - A new model should only go live if it does at least as well on this check as on the bot tests.
 
 ## Next steps
-1. **Confirm the round-4 fix live.** Play a match that the user leads in round 4, then check `local/advisor-frames/readings.jsonl` on the desktop for a "round 4" suggestion while the stake panel is open.
+1. **Live matches.** Read `local/session-report.md` after the user plays; look first at rounds without advice and at win chances of 0% or 100%. Fix what it shows.
+   - **Confirm the round-4 fix live.** Play a match that the user leads in round 4, then check `local/advisor-frames/readings.jsonl` on the desktop for a "round 4" suggestion while the stake panel is open.
 2. **Replay from the main folder only.** The trained model is `local/value_model.npz` in the folder the command runs from. `ur-dev` has no copy, so a replay or `real-check` run there quietly falls back to simulations and gives different advice (checked 2026-12-11: the live round-3 advice, Dr Sheleto with 1 pillz, was the model's; the 'different' replay was the simulation). The same board always gets the same advice.
 3. **First frame of a match:** it still takes about 2 s, mostly reading each card's power and damage.
 4. **Opponent model:** its bid side works (held-out log-likelihood −2.01 vs −2.59 for the default). Its card side doesn't, and more video moves won't fix it (checked 2026-12-12 on 4,247 rows):
@@ -66,11 +78,10 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
    - So don't chase card prediction. After merging new video rows, refit the bids (`human-policy`) and check with `real-check`.
 5. **Mini Macho: done (2026-12-12).** 334 rounds merged, bids refit, `real-check` unchanged within noise (picks matched 38.8 / 44.0 / 60.3% in rounds 1-3).
    - Bids come from the "xN" badge on a played card (N = bid + 1). Only badge misreads seen on video are corrected (`BADGE_MISREADS` in `recorder.py`).
-6. **WMDSapphire: re-read 2026-12-12, replacing the merged rows needs the user's OK.** Use `local/vod-batch-sapphire2-final/` (1,547 rounds, 1,438 before; round 3 went 347 to 405, round 4 went 122 to 151). It is `local/vod-batch-sapphire2/` with the errors found on video fixed by `local/vod-tools/clean_sapphire2.py`.
-   - Four rounds already merged have the same kind of wrong pillz correction and should be undone at the same time: Simple_dead part 40 (1834 s and 2344 s), part 51 (2244 s), Mini Macho Chef Rahmzay (555 s).
-   - **"The only value that fits the engine" is not proof.** Cards change after a video is made (Porcusite, Dookor, Yolow), and then the engine's only fit is a wrong one. The recorder no longer swaps 3 and 8, or 7 and 2, and adds back a bet of 1-2 pillz only when that count was seen on screen and we lead next.
-   - Rebuilt last rounds: round 4 was right in 12 of 12 picked at random, and in 6 of 7 that differed from the old reading (the wrong one is left out). Knock-outs before round 4 were wrong in 3 of 22 (the card has to be guessed). The 82 of those already merged from the other videos have not been checked.
-   - After merging: refit bids, then run `real-check` from the main folder.
+6. **WMDSapphire: done (2026-12-13).** The merged rows were replaced with the re-read ones (1,547 rounds).
+   - All 82 early knock-outs from the other videos were checked against the video: 79 right, 3 wrong (all Mini Macho, the wrong card was guessed), now fixed.
+   - 14 rows had wrong running effects (Poison, Heal, Dope) after a bid was corrected. Fixed, and the recorder now takes them from the engine. `local/vod-tools/effects_audit.py` should list none.
+   - **"The only value that fits the engine" is not proof.** Cards change after a video is made (Porcusite, Dookor, Yolow), and then the engine's only fit is a wrong one. Check against the video.
 7. **Older videos show cards with other stats than today's catalog** (Dark Lumia is 8/2 in one, 7/4 now). Those rounds don't replay and are left out of `real-check`.
 8. **Video reader:** French client videos aren't supported yet.
 

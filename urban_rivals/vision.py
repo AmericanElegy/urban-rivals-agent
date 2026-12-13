@@ -1,5 +1,5 @@
 """Local OCR of a cropped Unity canvas. No game API or cloud model is used."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 import json
 import re
@@ -923,8 +923,7 @@ class CanvasReader:
         """Played, in the Dec 2026 client: the card's stars and stat pills go
         grey (its art can stay in colour for a while). A card in hand always
         has at least one lit star, yellow or (on some cards) blue, and blue
-        stat icons: 50+ such pixels on 1318-wide frames, a played card 13 or
-        fewer."""
+        stat icons: 50+ such pixels on 1318-wide frames, with few exceptions."""
         import numpy as np
         w,h=image.size
         star_y=.785 if side==0 else .335
@@ -933,19 +932,22 @@ class CanvasReader:
             return False
         r,g,b=p[...,0],p[...,1],p[...,2]
         lit=(((r>200)&(g>120)&(b<g*.55))|((b>190)&(b-r>45)&(g>140))).sum()*(1318/w)**2
-        if lit>=30:
+        # Clan symbols in the ability text stay blue on a played card (Slatter,
+        # live 13 Dec 2026: 32): below 50 the stat icons decide.
+        if lit>=50:
             return False
         # Some cards have dark stars even in hand (Eyrton Cr, live 12 Dec
         # 2026). In hand the power icon is blue and the damage icon red;
         # played, both are black, and art left in colour shows at most one of
-        # the two (blue up to 111 px when red shows too; Eyrton Cr has 260).
+        # the two (blue up to 111 px when red shows too; Eyrton Cr has 260,
+        # Dark Nunavik on his red frame 155, with 42 lit star pixels).
         import cv2
         top,bottom=(.70,.91) if side==0 else (.27,.46)
         icons=np.asarray(image.convert("RGB"))[int(top*h):int(bottom*h),int((x-.075)*w):int((x-.035)*w)]
         hue,sat,val=(channel.astype("int16") for channel in cv2.split(cv2.cvtColor(icons,cv2.COLOR_RGB2HSV)))
         blue=((hue>100)&(hue<125)&(sat>90)&(val>90)).sum()*(1318/w)**2
         red=(((hue<6)|(hue>168))&(sat>150)&(val>100)).sum()*(1318/w)**2
-        return not (blue>=180 and red>=60)
+        return not (blue>=133 and red>=60)
 
     def played_pillz(self,image,x,side):
         """Read only verified dimmed-card markers, including the free pill.
@@ -1156,6 +1158,28 @@ class CanvasReader:
         report["engine_ready"]=report["recognition_complete"] and all("catalog_error" not in c for c in report["cards"])
         return report
 
+    def card_text(self,image,x,side,drop=0):
+        top=(.815 if side==0 else .365)+drop
+        return self.text(image,(x-.035,top,x+.08,top+.105),.5)
+
+    def card_by_face(self,image,x,side,power,damage,stars):
+        """The catalog card with these printed numbers and this ability and
+        bonus text, or None. A raised lead's text sits a little lower, and
+        higher on the smaller cards beside it."""
+        for drop in (0,self.SELECTED_DROP,-self.SELECTED_DROP,-.03,-.04):
+            evo=self.catalog.star_catalog.by_face(self.card_text(image,x,side,drop),power,damage,stars)
+            if evo is not None:
+                return evo
+        return None
+
+    def _known_card(self,image,x,side,text,card):
+        """`card` was never identified: name it from this frame's title or
+        text if they agree with its numbers, else keep it as it is."""
+        evo=self.catalog.star_catalog.resolve(text,stars=card.stars,power=card.power,damage=card.damage)
+        if evo is None or (evo.power,evo.damage)!=(card.power,card.damage):
+            evo=self.card_by_face(image,x,side,card.power,card.damage,card.stars)
+        return evo.card if evo is not None else card
+
     def opponent_lead(self,image,hands,used,raised_titles):
         """Opponent card indices drawn as a revealed lead (a layout hook)."""
         lifted=[]
@@ -1176,7 +1200,8 @@ class CanvasReader:
                     continue
                 band=normalize(self.precise_text(image,(x-.07,.075,x+.085,.115),.7))
                 name=normalize(hands[1][i].name)
-                if len(band)>=4 and difflib.SequenceMatcher(None,band,name).ratio()>=.8:
+                # A short name must match whole ("TOR", live 13 Dec 2026).
+                if (len(band)>=3 and band==name) or (len(band)>=4 and difflib.SequenceMatcher(None,band,name).ratio()>=.8):
                     lifted.append(i)
         return lifted
 
@@ -1237,7 +1262,11 @@ class CanvasReader:
                 covered=side==1 and "forfe" in normalize(text)
                 if self.initial_hand is not None:
                     prev_card=self.initial_hand[side][i]
-                    if covered or normalize(text)==normalize(prev_card.name):
+                    if (self.GREY_PLAYED and prev_card.clan=="Unknown" and played is None
+                            and self.catalog.star_catalog is not None):
+                        # Never identified: this frame may show it better.
+                        cached=self._known_card(image,x,side,text,prev_card)
+                    elif covered or normalize(text)==normalize(prev_card.name):
                         cached=prev_card
                     elif self.catalog.star_catalog is not None and played is not None:
                         # Dimmed played cards have low-contrast titles; retain Round 1 identity.
@@ -1297,6 +1326,23 @@ class CanvasReader:
                         if stars is None and (power is None or damage is None):
                             raise RecognitionError("Evolution stars could not be counted")
                         evo=self.catalog.star_catalog.resolve(text,stars=stars,power=power,damage=damage)
+                        if (self.GREY_PLAYED and power is not None and damage is not None
+                                and (evo is None or (evo.power,evo.damage)!=(power,damage))):
+                            # Live, 13 Dec 2026: a long club name covered
+                            # "Marmalady" ("ECR") and a pop-up read "Wave" over
+                            # Nox Ld. The rest of the card still names it.
+                            face=self.card_by_face(image,x,side,power,damage,stars)
+                            known=self.initial_hand[side][i] if self.initial_hand is not None else None
+                            if face is None and known is not None and (known.power,known.damage)==(power,damage):
+                                hand.append(known)      # the card seen here before the pop-up
+                                continue
+                            evo=face or evo
+                        if self.GREY_PLAYED and evo is not None:
+                            # Stars on a special frame sit on the art, without
+                            # their dark bar, and can be miscounted (A. Li-Huo,
+                            # live 13 Dec 2026: 1 for 2); its ability settles it.
+                            evo=self.catalog.star_catalog.by_ability(
+                                evo,lambda:[self.card_text(image,x,side,d) for d in (0,self.SELECTED_DROP,-self.SELECTED_DROP)])
                         if evo is not None:
                             c=evo.card
                         else:
@@ -1315,6 +1361,12 @@ class CanvasReader:
 
         if self.initial_hand is not None and not allow_mid_match and hands!=self.initial_hand:
             raise RecognitionError("Hand/order changed; start a fresh session for each match")
+        if (self.GREY_PLAYED and previous is not None and self.initial_hand is not None
+                and hands!=self.initial_hand):
+            # A card identified only now was the same card last round.
+            previous=replace(previous,players=tuple(
+                replace(p,hand=tuple(new if old.clan=="Unknown" else old for old,new in zip(p.hand,hands[i])))
+                if len(p.hand)==len(hands[i]) else p for i,p in enumerate(previous.players)))
         resources=self.read_resources(image)
         life=(resources["our_life"],resources["opponent_life"])
         pillz=(resources["our_pillz"],resources["opponent_pillz"])
@@ -1365,6 +1417,15 @@ class CanvasReader:
                         # The opponent's raised lead is hidden in this frame.
                         return None
             elif round_no==previous.round+1 and (submitted or (allow_mid_match and all(len(s)==1 or pending[i] for i,s in enumerate(new)))):
+                if self.GREY_PLAYED and previous.leader==0 and observed is None and not awaiting:
+                    # They should lead, yet it is our turn and no card is up.
+                    # On one frame that is an animation. If it stays, their
+                    # lead was missed last round and the first move is ours
+                    # (live, 13 Dec 2026: 30 seconds of round 2 without advice).
+                    seen=getattr(self,"_no_lead",(0,0))
+                    self._no_lead=(round_no,seen[1]+1 if seen[0]==round_no else 1)
+                    if self._no_lead[1]>=3:
+                        previous=replace(previous,leader=1)
                 leader=1-previous.leader
                 if awaiting and leader!=1:
                     raise RecognitionError("Opponent's turn but we hold the initiative")
@@ -1485,6 +1546,7 @@ class CanvasReader:
                       for i in range(2))
         state=State(players,leader,round_no,day)
         self.initial_hand=hands
+        self._no_lead=(0,0)
         # Opponent leads seen, by round, for the next round (see `pending`).
         if round_no==1 or getattr(self,"_leads_seen",None) is None:
             self._leads_seen={}
