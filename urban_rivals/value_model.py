@@ -139,6 +139,11 @@ class ValueModel:
             raise ValueError("Value model was trained on a different feature layout")
         self.mean = data["mean"]
         self.std = data["std"]
+        # Inputs that never varied in training (self-play deals two cards of
+        # each clan, so the strongest card left always had its bonus) have a
+        # spread of 1e-6 and untrained weights: a real hand with a lone-clan
+        # card there became -1,000,000 and pinned the odds at 0 or 1.
+        self.constant = self.std < 1e-5
         self.layers = [(data[f"w{i}"], data[f"b{i}"]) for i in range(int(data["layers"]))]
 
     def predict(self, states) -> list[float]:
@@ -147,6 +152,7 @@ class ValueModel:
         if not states:
             return []
         x = (np.asarray([features(s) for s in states], dtype=np.float32) - self.mean) / self.std
+        x[:, self.constant] = 0
         for i, (w, b) in enumerate(self.layers):
             x = x @ w + b
             if i < len(self.layers) - 1:

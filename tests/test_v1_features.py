@@ -247,6 +247,42 @@ class LiveReadinessTests(unittest.TestCase):
         self.assertIn('"their card"', text)
         self.assertNotIn("cccccccc", text)
 
+    def test_session_report_compares_advice_with_what_was_played(self):
+        import json, tempfile, time
+        from pathlib import Path
+        from urban_rivals.session_report import report
+
+        now = time.time()
+        ours, theirs = ["A", "B", "C", "D"], ["E", "F", "G", "H"]
+        hands = [[{"name": n} for n in hand] for hand in (ours, theirs)]
+        def reading(t, number, card, pillz, win):
+            return {"time": t, "status": "Advisor: x", "round": number, "cards": [ours, theirs],
+                    "board": {"round": number, "players": [{"life": 14, "pillz": 12}] * 2},
+                    "recommendation": {"card_name": card, "pillz": pillz, "fury": False, "win_prob": win}}
+        def played(t, number, card, pillz, winner):
+            return {"type": "round", "match": "a" * 32, "round": number, "time": t, "replays": True, "hands": hands,
+                    "played": [card, 0], "pillz": [pillz, 1], "fury": [False, None], "winner": winner,
+                    "before": [{"life": 14, "pillz": 12}] * 2}
+        readings = [reading(now - 100, 1, "A", 3, .999),
+                    {"time": now - 90, "status": "Advisor: frame not readable (x); waiting"},
+                    reading(now - 60, 3, "C", 0, .4),
+                    {"time": now - 20, "status": "Advisor: match ended; waiting for the next match"},
+                    reading(now - 10, 1, "B", 2, .5)]
+        rows = [played(now - 80, 1, 0, 3, 0), played(now - 61, 2, 1, 2, 1), played(now - 40, 3, 2, 4, 1),
+                {"type": "result", "match": "a" * 32, "result": "defeat", "time": now - 20}]
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "advisor-frames").mkdir()
+            Path(d, "advisor-frames", "readings.jsonl").write_text("\n".join(map(json.dumps, readings)), encoding="utf-8")
+            Path(d, "matches.jsonl").write_text("\n".join(map(json.dumps, rows)), encoding="utf-8")
+            text = report(d, 1, now)
+        self.assertIn("Won 0, lost 1", text)
+        self.assertIn("Advice given: 2 of 3 rounds", text)
+        self.assertIn("Followed exactly: 1 rounds, 1 won", text)
+        self.assertIn("Same card, other bid: 1 rounds, 0 won", text)
+        self.assertIn("A, 3 pillz | 100% (suspicious) | A, 3 pillz (followed) | won", text)
+        self.assertIn("**no advice** |  | B, 2 pillz | lost", text)
+        self.assertIn("could not read: x (x1)", text)
+
     def test_flag_keeps_the_last_frames_and_readings(self):
         import tempfile
         from PIL import Image

@@ -15,7 +15,9 @@ from .mode_policy import recommend_move, VALID_MODES
 
 _FRENCH = ((r"tour\s*de\s*l\W?\s*adversaire", "OPPONENT'S TURN"), (r"ton\s*tour", "YOUR TURN"),
            (r"(?<![a-z])tour(?=\s*\d\s*/)", "ROUND"), (r"victoire", "VICTORY"), (r"d[eé]faite", "DEFEAT"),
-           (r"[eé]galit[eé]", "DRAW"))
+           (r"[eé]galit[eé]", "DRAW"),
+           # OCR's zero for the O (live, 13 Dec 2026: round 1 read a frame late).
+           (r"(?<![a-z])y0ur(?=\s*turn)", "YOUR"))
 
 
 def english(text):
@@ -26,8 +28,14 @@ def english(text):
     return text
 
 
+# Letters NFKD does not split into a plain letter and an accent. Dropped, "Tør"
+# became "tr" and never matched the "TOR" read on screen (live, 13 Dec 2026:
+# no advice whenever he led).
+PLAIN_LETTERS=str.maketrans({"ø":"o","æ":"ae","œ":"oe","đ":"d","ð":"d","ł":"l","þ":"th"})
+
+
 def normalize(text):
-    text=unicodedata.normalize("NFKD",text.casefold())
+    text=unicodedata.normalize("NFKD",text.casefold().translate(PLAIN_LETTERS))
     return re.sub(r"[^a-z0-9]", "", text)
 
 

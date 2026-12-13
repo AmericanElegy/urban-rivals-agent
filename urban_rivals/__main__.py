@@ -177,10 +177,10 @@ def main():
             print(json.dumps(report,indent=2,ensure_ascii=True))
             return
         if args.command == "session-report":
-            from .session_report import report
-            text = report(args.output, args.hours)
-            (Path(args.output) / "session-report.md").write_text(text, encoding="utf-8")
-            print(text)
+            from .session_report import write
+            if hasattr(sys.stdout, "reconfigure"):
+                sys.stdout.reconfigure(errors="replace")
+            print(write(args.output, args.hours))
             return
         if args.command == "serve":
             from .bridge import serve

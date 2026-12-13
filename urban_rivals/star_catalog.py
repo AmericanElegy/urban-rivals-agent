@@ -19,7 +19,8 @@ from .card_text import annotate
 
 
 def _normalize(text: str) -> str:
-    text = unicodedata.normalize("NFKD", text.casefold())
+    from .vision import PLAIN_LETTERS      # the same letters as the on-screen names
+    text = unicodedata.normalize("NFKD", text.casefold().translate(PLAIN_LETTERS))
     return re.sub(r"[^a-z0-9]", "", text)
 
 

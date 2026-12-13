@@ -315,6 +315,14 @@ def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factor
                         keep_advisor_frame(output,image if capture is None else capture,result,data["sequence"],run_id)
                     except OSError:
                         pass
+                    ended="match ended" in result.get("status","")
+                    if ended and not getattr(session,"_reported",True):
+                        try:
+                            from .session_report import write
+                            write(output)
+                        except Exception:
+                            pass  # A report must never stop the Advisor.
+                    session._reported=ended
                 with (output/"receipts.jsonl").open("a",encoding="utf-8") as stream:
                     stream.write(json.dumps({"time":time.time(),**result})+"\n")
                 if result.get("stop"):

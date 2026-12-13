@@ -1121,6 +1121,21 @@ class BottomRoundTests(unittest.TestCase):
         self.assertEqual(reader.read_resources(image),
                          {"opponent_life": 14, "opponent_pillz": 12, "our_life": 14, "our_pillz": 12})
 
+    def test_dec_2026_lead_with_a_letter_ocr_reads_plainly(self):
+        # Live, 13 Dec 2026, round 2: the opponent led with "Tør", read "TOR",
+        # and the round got no advice. Round 1's banner read "Y0UR TURN".
+        from PIL import Image
+        from urban_rivals.vision import Catalog
+        from urban_rivals.vod import AdvisorReader
+        reader = AdvisorReader(ocr=self.ocr, catalog=Catalog(allow_star_fallback=True))
+        def board(name, previous=None):
+            return reader.board(Image.open(FRAMES / name).convert("RGB"), previous, allow_mid_match=True)
+        self.assertEqual(board("browser_dec26_y0ur_turn.jpg").state.round, 1)
+        first = board("browser_dec26_before_tor.jpg")
+        second = board("browser_dec26_tor_lead.jpg", first.state)
+        self.assertEqual((second.state.round, second.state.leader, second.observed_card), (2, 1, 3))
+        self.assertEqual(second.state.players[1].hand[3].name, "Tør")
+
     def test_dec_2026_card_in_hand_with_dark_stars_is_not_played(self):
         # Live, 12 Dec 2026, round 4: their lead Eyrton Cr has dark stars but
         # coloured icons. Taken for played, it hid both boards of the round.

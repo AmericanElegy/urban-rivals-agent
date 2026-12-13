@@ -55,6 +55,24 @@ class ModelTests(unittest.TestCase):
             self.assertGreater(p_ahead, .9)
             self.assertLess(p_behind, .1)
 
+    def test_lone_clan_card_does_not_pin_the_odds(self):
+        # Live 2026-12-12: self-play always deals two cards of each clan, so
+        # "strongest card has its bonus" never varied (spread 1e-6). A lone
+        # Schredder made it -1,000,000 and every win chance 0%.
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "m.npz"
+            slot = value_model.GLOBAL_WIDTH + value_model.CARD_WIDTH - 1
+            mean, std = np.zeros(value_model.WIDTH, np.float32), np.ones(value_model.WIDTH, np.float32)
+            mean[slot], std[slot] = 1, 1e-6
+            w = np.zeros((value_model.WIDTH, 1), np.float32)
+            w[slot, 0] = .01
+            np.savez(path, mean=mean, std=std, layers=1, feature_version=value_model.FEATURE_VERSION,
+                     width=value_model.WIDTH, w0=w, b0=np.zeros(1, np.float32))
+            lone = HAND[:2] + (card("C", 9, 2, "Y"), card("D", 5, 5, "Z"))
+            state = State((Player(lone), Player(HAND)))
+            self.assertEqual(value_model.features(state)[slot], 0)
+            self.assertAlmostEqual(value_model.ValueModel(path).predict([state])[0], .5)
+
     def test_planner_uses_model_when_installed(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "m.npz"
