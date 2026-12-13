@@ -124,6 +124,27 @@ def keep_advisor_frame(output,capture,result,sequence,run_id,limit=ADVISOR_FRAME
     return folder/name
 
 
+def keep_watching(output,session,image,result,data,run_id,received):
+    """After the Advisor's answer has been sent: keep the frame, its reading
+    and how long each part took, and write the session report after a match."""
+    done=time.time()
+    # wait: capture in Chrome until the bridge had the frame; read: the bridge.
+    result={**result,"wait":round(received-data["captured_at"],2),"read":round(done-received,2)}
+    capture=getattr(getattr(session,"reader",None),"capture",None)
+    try:
+        image.save(output/"latest-canvas.png",compress_level=1)
+        keep_advisor_frame(output,image if capture is None else capture,result,data["sequence"],run_id)
+        with (output/"receipts.jsonl").open("a",encoding="utf-8") as stream:
+            stream.write(json.dumps({"time":done,**result})+"\n")
+    except OSError:
+        pass
+    ended="match ended" in result.get("status","")
+    if ended and not getattr(session,"_reported",True):
+        from .session_report import write
+        write(output)
+    session._reported=ended
+
+
 def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factory=VisionSession,reuse_token=False):
     if host!="127.0.0.1":
         raise ValueError("Bridge must bind to 127.0.0.1")
@@ -293,12 +314,15 @@ def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factor
                     # the full-size capture (vod.AdvisorReader).
                     reader.capture=image.convert("RGB")
                 image=image.convert("RGB").resize((1318,744))
-                image.save(output/"latest-canvas.png")
+                watching=getattr(session,"advisor",False) and not session.execute
+                if not watching:
+                    image.save(output/"latest-canvas.png")
                 RECENT_FRAMES.append((data["sequence"],image))
                 FLAG_FRAMES.append((data["sequence"],image))
                 (output/"latest-geometry.json").write_text(json.dumps(data.get("geometry")),encoding="utf-8")
                 if session.execute and data.get("focus_resumed"):
                     session.reset_stability()
+                received=time.time()
                 result=(session.step(image) if (session.execute or getattr(session,"advisor",False)) else
                         {"status":"Canvas captured locally; inspect offline without a turn timer", "action":None,"stop":True})
                 # OCR/search may have taken too long. A late action is never sent.
@@ -309,20 +333,15 @@ def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factor
                     raise RecognitionError("OCR/search exceeded the 25-second frame deadline")
                 result.update({"sequence":data["sequence"],"run_id":run_id})
                 FLAG_RESULTS.append({"time":time.time(),**result})
-                if getattr(session,"advisor",False) and not session.execute:
+                if watching and not result.get("stop"):
+                    # The advice goes out first: saving the frame took a fifth
+                    # of a second of every reading. Nothing below may answer again.
+                    self.send(200,result)
                     try:
-                        capture=getattr(reader,"capture",None)
-                        keep_advisor_frame(output,image if capture is None else capture,result,data["sequence"],run_id)
-                    except OSError:
+                        keep_watching(output,session,image,result,data,run_id,received)
+                    except Exception:
                         pass
-                    ended="match ended" in result.get("status","")
-                    if ended and not getattr(session,"_reported",True):
-                        try:
-                            from .session_report import write
-                            write(output)
-                        except Exception:
-                            pass  # A report must never stop the Advisor.
-                    session._reported=ended
+                    return
                 with (output/"receipts.jsonl").open("a",encoding="utf-8") as stream:
                     stream.write(json.dumps({"time":time.time(),**result})+"\n")
                 if result.get("stop"):

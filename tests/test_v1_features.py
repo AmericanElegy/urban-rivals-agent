@@ -312,6 +312,27 @@ class LiveReadinessTests(unittest.TestCase):
             self.assertEqual([r["status"] for r in readings], ["s1", "s2", "s3", "s4"])
             self.assertEqual(readings[-1]["frame"], frames[-1])
 
+    def test_what_is_kept_after_the_answer_says_how_long_it_took(self):
+        import json
+        import tempfile
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from PIL import Image
+        from urban_rivals import session_report
+        from urban_rivals.bridge import keep_watching
+
+        with tempfile.TemporaryDirectory() as d, patch.object(session_report, "write") as write:
+            session, image = SimpleNamespace(reader=None), Image.new("RGB", (16, 9))
+            for sequence, status in enumerate(("Advisor: x", "Advisor: match ended", "Advisor: match ended"), 1):
+                keep_watching(Path(d), session, image, {"status": status},
+                              {"sequence": sequence, "captured_at": 100.0}, "run", 100.5)
+            readings = [json.loads(line) for line in
+                        (Path(d) / "advisor-frames" / "readings.jsonl").read_text(encoding="utf-8").splitlines()]
+            self.assertEqual([r["wait"] for r in readings], [.5, .5, .5])
+            self.assertTrue(all("read" in r for r in readings))
+            self.assertEqual(len((Path(d) / "receipts.jsonl").read_text(encoding="utf-8").splitlines()), 3)
+            write.assert_called_once()       # one report per match, not per frame
+
     def test_advisor_skips_an_unreadable_frame_but_inspect_stops(self):
         from urban_rivals.vision import Board, RecognitionError, VisionSession
 
