@@ -24,6 +24,13 @@ class PerDamageTests(unittest.TestCase):
         self.assertEqual(duel("+1 Life Per Damage",damage=0).players[0].life,20)
 
     def test_invalid_variants_remain_rejected(self):
-        for text in ("Defeat: +1 Life Per Damage","Victory Or Defeat: +1 Pillz Per Damage",
-                     "Support: +1 Life Per Damage","-1 Life Per Damage","+1 Opp Life Per Damage"):
+        for text in ("Support: +1 Life Per Damage","-1 Life Per Damage","+1 Opp Life Per Damage"):
             with self.subTest(text=text),self.assertRaises(ValueError):parse_effect(text)
+
+    def test_defeat_counts_the_losing_cards_own_damage(self):
+        # Official text of Griffonmor Cr: wins or loses, 1 Life "for every
+        # Damage point of Griffonmor Cr".
+        self.assertEqual(duel("Victory Or Defeat: +1 Life Per Damage").players[0].life,
+                         duel("+1 Life Per Damage").players[0].life)
+        self.assertEqual(duel("Defeat: +1 Life Per Damage",damage=4,win=False).players[0].life,21)
+        self.assertEqual(duel("Defeat: +1 Life Per Damage").players[0].life,20)

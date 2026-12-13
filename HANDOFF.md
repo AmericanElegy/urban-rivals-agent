@@ -48,6 +48,9 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
   - a played card whose ability text has blue clan symbols (Slatter) was taken for unplayed;
   - a missed opponent lead no longer silences the whole next round;
   - card data: Dunkelstern and Dark Kalaa changed in the live game (`LIVE_CHANGES` in `star_catalog.py`); Cooak, Taurite, Zet, Dark Solomon and Dark Carlos had wrong ability or bonus text. 83 cards seen live were compared with our data (`local/vod-tools/card_text_check.py`).
+- Also fixed on 2026-12-13: 11 cards whose ability the Advisor silently ignored because of the official wording (Dark Fridlia, Dark Majestic, Dark Mandrak, Dark Radden, Wachtmann, Hypnos, Pepo Brahms, Cynosine, Zalindra, Senestra, Griffonmor Cr). 18 more recorded rounds replay, none broke. "Defeat: +1 Life Per Damage" rests on the official text only; no recorded round tests it yet.
+  - Still ignored: "Versus" cards whose clan list isn't in our data (Igniss, Jed LeRouge, Wendy, Gheistling, BeatsGPT), seven Leaders (Hekate, Kate, Eklore, Morphun, Fractal, Administrator, Mr Big Duke), Nemo Cr's Rebirth and Genesis. `tests/test_official_wording.py` lists them.
+  - The 285 rounds that still don't replay are mostly cards that changed after the video. `local/vod-tools/why_not.py "Card name"` shows the engine's result next to the screen's. All live rounds replay.
 - **Match report:** `Session-Report.ps1 -Hours 12` compares the Advisor's suggestion with what was played, round by round.
 - The only live errors left are single frames caught mid-animation, which the Advisor skips.
 

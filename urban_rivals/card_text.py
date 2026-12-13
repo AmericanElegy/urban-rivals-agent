@@ -34,8 +34,9 @@ _PATTERNS = {
     "versus": re.compile(r"if there's an? (.+?) in your opponent's hand", re.I),
     "after": re.compile(r"played an? (.+?) character in the previous round", re.I),
     # Both word orders appear: "only activates if X infiltrates A, B" and
-    # "activates only if he infiltrates the A, B, or C clans."
-    "infiltrates": re.compile(r"(?:only activates|activates only) if .+? infiltrates (?:the )?(.+?)(?: clans?)?\.", re.I),
+    # "activates only if he infiltrates the A, B, or C clans."; also "is
+    # activated only if it infiltrates" and "only if they infiltrate".
+    "infiltrates": re.compile(r"(?:only activates|activate[sd] only) if .+? infiltrates? (?:the )?(.+?)(?: clans?)?\.", re.I),
 }
 
 
@@ -70,7 +71,8 @@ def _inline(text, kind, clans):
 
 def annotate(text, clan, url, field):
     """Return parser-ready official text for one ability or bonus."""
-    text = (text or "").strip()
+    # "+1 Attack / Life Lost" is one ability, not a Day / Night pair.
+    text = re.sub(r"\s*/\s*(?=(?:Life|Pillz)\s+(?:Lost|Left)\b)", " Per ", (text or "").strip(), flags=re.I)
     if not text or " / " in text:
         return text
     reference = _reference()

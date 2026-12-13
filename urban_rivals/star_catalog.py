@@ -33,6 +33,10 @@ def _normalize(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text)
 
 
+# Letters that look like digits in the game's title font: "L LACE01" reads LLACEOI.
+_LOOKALIKE = str.maketrans("oil", "011")
+
+
 def _safe_parse_effects(text: str) -> tuple[tuple[Effect, ...], bool]:
     """Return (effects, fully_parsed). Never raises on unmodeled card text."""
     cleaned = (text or "").strip()
@@ -145,6 +149,10 @@ class StarCatalog:
 
         for norm, evos in self._by_name.items():
             evos.sort(key=lambda e: e.level)
+        looks: dict[str, list[str]] = {}
+        for norm in self._by_name:
+            looks.setdefault(norm.translate(_LOOKALIKE), []).append(norm)
+        self._by_look = {look: norms[0] for look, norms in looks.items() if len(norms) == 1}
 
     def __len__(self) -> int:
         return len(self._by_name)
@@ -208,6 +216,9 @@ class StarCatalog:
         """Resolve exact active star level using stars and/or (power, damage)."""
         norm = _normalize(name)
         evos = self._by_name.get(norm)
+        if not evos and norm.translate(_LOOKALIKE) in self._by_look:
+            norm = self._by_look[norm.translate(_LOOKALIKE)]
+            evos = self._by_name[norm]
         if not evos and norm:
             # Handle OCR confusions like 0/O (X-ODUS -> X-0DUS), 1/I/l, etc.
             close = difflib.get_close_matches(norm, self._by_name.keys(), n=5, cutoff=0.78)

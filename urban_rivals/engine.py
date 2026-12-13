@@ -88,8 +88,8 @@ class Effect:
             raise ValueError("Reanimate requires an own Life gain on defeat")
         if self.both and self.opponent:
             raise ValueError("A both-sides effect has no single opponent target")
-        if self.multiplier=="damage_dealt" and (self.stat not in {"life","pillz"} or self.amount<=0 or self.opponent or self.condition in OUTCOME_CONDITIONS):
-            raise ValueError("Per-damage recovery requires a positive own resource effect on victory")
+        if self.multiplier=="damage_dealt" and (self.stat not in {"life","pillz"} or self.amount<=0 or self.opponent):
+            raise ValueError("Per-damage recovery requires a positive own resource effect")
         if self.minimum < 0 or self.maximum < self.minimum:
             raise ValueError("Invalid effect bounds")
         if type(self.threshold) is not int or self.threshold < 0 or (
@@ -116,7 +116,7 @@ class Effect:
 _ABBREVIATIONS = (
     (r"(\d)\s+Pillz\.?\s+Opp\b\.?", r"\1 Opp Pillz"),
     (r"\bVict\.?\s+Or\s+Def(?:eat)?\.?", "Victory Or Defeat"),
-    (r"\bAsymm?\.", "Asymmetry"),
+    (r"\bAsy(?:mm?)?\.", "Asymmetry"),
     (r"\bBrwl\.", "Brawl"),
     (r"\bRev\.", "Revenge"),
     (r"\bRecov\.", "Recover"),
@@ -290,7 +290,7 @@ def _parse_body(text, condition, multiplier, threshold, chained=False):
     match=re.fullmatch(r"Copy:?\s*Opp\s+(Power|Damage)", text, re.I)
     if match:
         return (Effect("copy_"+match[1].lower(),0),)
-    if re.fullmatch(r"Copy:\s*Power\s+And\s+Damage\s+Opp",text,re.I):
+    if re.fullmatch(r"Copy:\s*(?:Power\s+And\s+Damage\s+Opp|Opp\s+Power\s+And\s+Damage)",text,re.I):
         return (Effect("copy_power",0), Effect("copy_damage",0))
     match = re.fullmatch(r"Cancel\s+Opp\s+(Power(?:\s+And\s+Damage)?|Damage|Attack|Life|Pillz(?:\s+And\s+Life)?)\s+Modif", text, re.I)
     if match:
@@ -395,6 +395,9 @@ def _parse_body(text, condition, multiplier, threshold, chained=False):
         if condition != "always" or chained:
             raise ValueError("Conditional Tune Out is not verified")
         return (Effect("tune_out", 0),)
+    match = re.fullmatch(r"Opp\s+Attack\s+\+(\d+)", text, re.I)
+    if match:       # a drawback: the opposing card's Attack goes up
+        return (Effect("attack", int(match[1]), True),)
     stat_words = r"(?:Power|Damage|Attack|Life|Pillz)(?:\s+And\s+(?:Power|Damage|Attack|Life|Pillz))?"
     patterns = (
         r"(?P<target>Cards\s+|Players\s+)?(?P<stat>" + stat_words + r")\s*(?P<amount>[+-]\d+)",
@@ -833,6 +836,8 @@ def resolve(state: State, first: Move, second: Move, detail: dict | None = None)
     else:
         damage = max(0, stat(winner, "damage", bases["damage"][winner] + 2 * moves[winner].fury))
     loser = 1 - winner
+    # "+1 Life Per Damage" on defeat counts the losing card's own Damage.
+    dealt = {winner: damage, loser: max(0, stat(loser, "damage", bases["damage"][loser])) + 2 * moves[loser].fury}
     life[loser] = max(0, life[loser] - damage)
     def triggered(owner, e):
         return (owner != winner if e.condition == "defeat" else
@@ -871,7 +876,7 @@ def resolve(state: State, first: Move, second: Move, detail: dict | None = None)
                     knocked[target] = True
                 continue
             if e.multiplier=="damage_dealt":
-                e=replace(e,amount=e.amount*damage,multiplier="none")
+                e=replace(e,amount=e.amount*dealt[owner],multiplier="none")
             values = life if e.stat == "life" else pillz
             for target in targets:
                 if e.stat == "life" and knocked[target] and e.amount > 0:

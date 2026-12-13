@@ -22420,6 +22420,78 @@
       "clan": "Oculus",
       "ability": "Infiltrates(Paradox|Raptors|Riots|Skeelz|Tolvack): Toxin 2, Min 0",
       "bonus": "Infiltrated"
+    },
+    {
+      "name": "Pepo Brahms",
+      "power": 7,
+      "damage": 9,
+      "stars": 5,
+      "clan": "Dominion",
+      "ability": "Growth: Opp. Attack +2",
+      "bonus": "Growth: -1 Opp Power, Min 4"
+    },
+    {
+      "name": "Senestra",
+      "power": 8,
+      "damage": 2,
+      "stars": 3,
+      "clan": "Nightmare",
+      "ability": "Victory Or Defeat: +1 Life Per Damage",
+      "bonus": "Stop Opp. Bonus"
+    },
+    {
+      "name": "Zalindra",
+      "power": 9,
+      "damage": 4,
+      "stars": 3,
+      "clan": "Zenith",
+      "ability": "Defeat: +1 Life Per Damage",
+      "bonus": "Bet > 3 Pillz: +3 Life"
+    },
+    {
+      "name": "Griffonmor Cr",
+      "power": 9,
+      "damage": 4,
+      "stars": 5,
+      "clan": "Skeelz",
+      "ability": "Victory Or Defeat: +1 Life Per Damage",
+      "bonus": "Protection: Ability"
+    },
+    {
+      "name": "Dark Radden",
+      "power": 8,
+      "damage": 9,
+      "stars": 5,
+      "clan": "Oculus",
+      "ability": "Infiltrates(Cosmohnuts|Dominion|La Junta|Oblivion|Roots): Defeat: +2 Pillz",
+      "bonus": "Infiltrated"
+    },
+    {
+      "name": "Dark Mandrak",
+      "power": 9,
+      "damage": 1,
+      "stars": 3,
+      "clan": "Oculus",
+      "ability": "Infiltrates(Pussycats|Sakrohm|Skeelz|Tolvack|Vortex): Equalizer: +1 Life",
+      "bonus": "Infiltrated"
+    },
+    {
+      "name": "Dark Majestic",
+      "power": 8,
+      "damage": 7,
+      "stars": 5,
+      "clan": "Oculus",
+      "ability": "Infiltrates(Berzerk|Freaks|Paradox|Tolvack|Ulu Watu): Equalizer: Att. +5",
+      "bonus": "Infiltrated"
+    },
+    {
+      "name": "Dark Fridlia",
+      "power": 6,
+      "damage": 5,
+      "stars": 3,
+      "clan": "Oculus",
+      "ability": "Infiltrates(Bangers|Dominion|Pussycats|Tolvack|Ulu Watu): Degrowth: Attack +3",
+      "bonus": "Infiltrated"
     }
   ]
 }
