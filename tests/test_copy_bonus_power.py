@@ -44,9 +44,19 @@ class CopyBonusPowerTests(unittest.TestCase):
         result=resolve(battle(copier,opponent),Move(0,0),Move(0,0))
         self.assertFalse(result.players[0].last_won)
 
-    def test_modified_and_recursive_bonus_copy_remain_rejected(self):
+    def test_modified_bonus_copy_remains_rejected(self):
         with self.assertRaises(ValueError):parse_effect("Support: Copy Opp. Bonus")
+
+    def test_a_copied_copy_is_followed(self):
+        # Mini Macho's "DELULU DECK", round 1: Locke copies Wilmot's bonus
+        # ("Copy: Opp. Ability") and so gets Wilmot's own ability.
+        locke=card("Locke",2,"Copy: Opp. Bonus",clan="Junkz")
+        wilmot=card("Wilmot",9,"-2 Opp Damage, Min 1","Copy: Opp. Ability",clan="Oblivion")
+        result=resolve(battle(locke,wilmot),Move(0,0),Move(0,0))
+        self.assertFalse(result.players[0].last_won)
+        self.assertEqual(result.players[0].life,battle(locke,wilmot).players[0].life-1)  # 3-2
+
+    def test_a_copy_that_points_back_at_itself_gives_nothing(self):
         copier=card("copier",5,"Copy: Opp. Bonus")
         recursive=card("recursive",7,bonus="Copy: Opp. Bonus",clan="copy clan")
-        with self.assertRaisesRegex(ValueError,"Recursive effect-copy"):
-            resolve(battle(copier,recursive),Move(0,0),Move(0,0))
+        self.assertFalse(resolve(battle(copier,recursive),Move(0,0),Move(0,0)).players[0].last_won)

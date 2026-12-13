@@ -41,7 +41,7 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
   - a green HUD, shown while Moriadanov's Mindwipe drains a player 1 life and 1 pill per round, also when the Advisor joins mid-match;
   - cards with blue stars, like Mighty Kyrioz, were taken for played cards;
   - no advice when the user leads round 4 and the game goes straight to the stake panel (commit `950885c`). This one has not been seen live yet.
-- Fixed on 2026-12-13, from the user's own matches (**restart the server to get these**):
+- Fixed on 2026-12-13, from the user's own matches (the server was restarted at 07:15, with everything up to commit `1d3d7ab`):
   - win chance stuck at 0% or 100% when a side's strongest card left has no clan partner (the model got an input of -1,000,000; about 1 board in 9);
   - no advice when the opponent leads with Tør (the ø was dropped), or leads round 1 with a short-named card in a special frame;
   - a card title covered by a long club name or a pop-up: the card is now named from its power, damage, stars and ability text (`card_by_face`);
@@ -50,6 +50,7 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
   - card data: Dunkelstern and Dark Kalaa changed in the live game (`LIVE_CHANGES` in `star_catalog.py`); Cooak, Taurite, Zet, Dark Solomon and Dark Carlos had wrong ability or bonus text. 83 cards seen live were compared with our data (`local/vod-tools/card_text_check.py`).
 - Also fixed on 2026-12-13: 11 cards whose ability the Advisor silently ignored because of the official wording (Dark Fridlia, Dark Majestic, Dark Mandrak, Dark Radden, Wachtmann, Hypnos, Pepo Brahms, Cynosine, Zalindra, Senestra, Griffonmor Cr). 18 more recorded rounds replay, none broke. "Defeat: +1 Life Per Damage" rests on the official text only; no recorded round tests it yet.
   - Still ignored: "Versus" cards whose clan list isn't in our data (Igniss, Jed LeRouge, Wendy, Gheistling, BeatsGPT), seven Leaders (Hekate, Kate, Eklore, Morphun, Fractal, Administrator, Mr Big Duke), Nemo Cr's Rebirth and Genesis. `tests/test_official_wording.py` lists them.
+  - A Copy that copies another Copy is now followed, and two Damage Imposes swap: all 11 recorded rounds with one replay. For pairings still unproven (two Exchanges, Impose with Exchange) the planner estimates instead of giving no advice for the round (`_resolve_or_guess`).
   - The 285 rounds that still don't replay are mostly cards that changed after the video. `local/vod-tools/why_not.py "Card name"` shows the engine's result next to the screen's. All live rounds replay.
 - **Match report:** `Session-Report.ps1 -Hours 12` compares the Advisor's suggestion with what was played, round by round.
 - The only live errors left are single frames caught mid-animation, which the Advisor skips.
@@ -61,16 +62,17 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
 
   | | Advisor picked the same card | By chance |
   |---|---|---|
-  | Round 1 | 39% | 25% |
-  | Round 2 | 44% | 33% |
-  | Round 3 | 60% | 50% |
+  | Round 1 | 41% | 25% |
+  | Round 2 | 46% | 33% |
+  | Round 3 | 62% | 50% |
 
-  Players won 52.8% of rounds when they played its card and 47.3% when they didn't.
-  **These figures are out of date:** they were measured with the stuck win chance, and with boards that left out running effects and starting life. Both are fixed; rerun `real-check`.
+  Measured 2026-12-13 on 6,048 moves (`local/real-check-dec13.json`). Players won 52.3% of rounds when they played its card and 47.5% when they didn't; the video player won 78.0% of matches where they mostly played its card (695) and 70.3% where they mostly didn't (407). Average bid gap 1.78 pillz (was 1.87).
+  A few card rules were added after that run, so rerun it for the live model before comparing a new one.
 - **Practice hands were unrealistic (found 2026-12-13).** Self-play always dealt two cards from each of two clans, at full stars, from 12 life. Only 15% of real hands have that shape, and most matches start at 14. `HandPool` in `selfplay.py` now deals real hands and variations of them, and keeps one match in five for testing only. So "retraining has stopped improving it" was only ever tested on the old hands.
 - A new model should only go live if it does at least as well on this check as on the bot tests.
 
 ## Next steps
+0. **New model, trained on realistic hands.** Running since 2026-12-13 06:33 in `local/realhands/` with its own copy of the code and rows (`improve.log`, 50,000 games, about 35 minutes per shard of 10). Any "promoted" there only affects that folder. Put it live only if it beats the live model on held-out hands **and** does at least as well on `real-check` with the same rows and code (`UR_AGENT_VALUE_MODEL=<file>`).
 1. **Live matches.** Read `local/session-report.md` after the user plays; look first at rounds without advice and at win chances of 0% or 100%. Fix what it shows.
    - **Confirm the round-4 fix live.** Play a match that the user leads in round 4, then check `local/advisor-frames/readings.jsonl` on the desktop for a "round 4" suggestion while the stake panel is open.
 2. **Replay from the main folder only.** The trained model is `local/value_model.npz` in the folder the command runs from. `ur-dev` has no copy, so a replay or `real-check` run there quietly falls back to simulations and gives different advice (checked 2026-12-11: the live round-3 advice, Dr Sheleto with 1 pillz, was the model's; the 'different' replay was the simulation). The same board always gets the same advice.

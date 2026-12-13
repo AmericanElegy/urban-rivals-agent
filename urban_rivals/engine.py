@@ -705,7 +705,11 @@ def resolve(state: State, first: Move, second: Move, detail: dict | None = None)
         other = cards[1-side]
         other_ability, other_bonus = rows[1-side][2], rows[1-side][3]
         enabled = contexts[side][0]
-        def expand(row):
+        # A copied Copy is followed from the copier's side (seen on video:
+        # Locke, "Copy: Opp. Bonus", met Wilmot, whose bonus copies abilities,
+        # and got Wilmot's own -4 Damage). Two Copies that only point at each
+        # other give nothing.
+        def expand(row, followed=()):
             result=[]
             for e in row:
                 if e.stat not in {"copy_ability","copy_bonus"}:
@@ -715,10 +719,10 @@ def resolve(state: State, first: Move, second: Move, detail: dict | None = None)
                     raise ValueError("Modified effect-copy is not verified")
                 if not enabled(e) or other.clan.casefold() in {"leader","genesis"}:
                     continue
+                if e.stat in followed:
+                    continue
                 donor = other_ability if e.stat == "copy_ability" else other_bonus
-                if any(x.stat in {"copy_ability","copy_bonus"} for x in donor):
-                    raise ValueError("Recursive effect-copy is not verified")
-                result.extend(x for x in donor if "team" not in x.gates)
+                result.extend(expand([x for x in donor if "team" not in x.gates], followed + (e.stat,)))
             return tuple(result)
         sources.append((expand(rows[side][2]), expand(rows[side][3])))
     abil, bon = [], []
@@ -797,8 +801,8 @@ def resolve(state: State, first: Move, second: Move, detail: dict | None = None)
         imposing = [any(e.stat == "impose_" + name for e in row) for row in active]
         if all(exchanging):
             raise ValueError(f"Simultaneous {name} Exchange is not yet verified")
-        if any(imposing) and (all(imposing) or any(exchanging)):
-            raise ValueError(f"{name.title()} Impose with Exchange or a second Impose is not verified")
+        if any(imposing) and any(exchanging):
+            raise ValueError(f"{name.title()} Impose with Exchange is not verified")
         values = [getattr(c, name) for c in cards]
         # Exchange changes starting values, bypasses Protection, and precedes
         # ordinary modifiers and Fury. Each round starts from immutable cards.
@@ -807,6 +811,7 @@ def resolve(state: State, first: Move, second: Move, detail: dict | None = None)
         base = (values[::-1] if any(exchanging) else
                 [values[1-i] if copying[i] else values[i] for i in range(2)])
         # Impose: the opposing card takes the printed value of the imposer.
+        # Two of them swap (Hypnos copying Kochar's dealt Kochar's 2 Damage).
         for i in range(2):
             if imposing[i]:
                 base[1-i] = values[i]

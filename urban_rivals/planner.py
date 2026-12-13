@@ -12,7 +12,7 @@ where learned tendencies from recorded matches will plug in later.
 from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 import multiprocessing
 import os
@@ -21,6 +21,33 @@ import threading
 import zlib
 
 from .engine import Move, State, resolve
+
+def _resolve_or_guess(state: State, first: Move, second: Move) -> State:
+    """resolve(), or a close guess for a pairing the engine refuses (two Power
+    Exchanges, a Day/Night ability without the clock, an unread card's clan):
+    the same round without the effects in question, then without any ability.
+    One such card in a hand used to leave the whole round without advice."""
+    try:
+        return resolve(state, first, second)
+    except ValueError:
+        clock = {"day", "night"}
+
+        def doubtful(e):
+            return (e.stat.startswith(("exchange_", "impose_")) or e.stat == "infiltrated"
+                    or (state.day is None and (e.condition in clock or clock & set(e.gates))))
+        for drop in (doubtful, lambda e: True):
+            keep = lambda row: tuple(e for e in row if not drop(e))
+            hands = [tuple(replace(c, ability=keep(c.ability), bonus=keep(c.bonus)) for c in p.hand)
+                     for p in state.players]
+            try:
+                after = resolve(replace(state, players=tuple(
+                    replace(p, hand=h) for p, h in zip(state.players, hands))), first, second)
+            except ValueError:
+                continue
+            return replace(after, players=tuple(
+                replace(p, hand=old.hand) for p, old in zip(after.players, state.players)))
+        raise
+
 
 ROLLOUTS = 16
 ITERATIONS = 400
@@ -240,7 +267,7 @@ def plan(state: State, side: int = 0, observed_card: int | None = None,
     for rows, cols in games:
         for a in rows:
             for b in cols:
-                outcomes[(a, b)] = resolve(state, *((a, b) if side == 0 else (b, a)))
+                outcomes[(a, b)] = _resolve_or_guess(state, *((a, b) if side == 0 else (b, a)))
     leaves = set(outcomes.values())
     from .value_model import load as load_value_model
     model = load_value_model()

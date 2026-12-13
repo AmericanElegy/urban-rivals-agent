@@ -50,6 +50,13 @@ class PlannerTests(unittest.TestCase):
         with mock.patch("urban_rivals.planner.resolve", side_effect=ValueError("not verified")):
             self.assertEqual(win_probability(state, 3), .5)
 
+    def test_one_unverified_pairing_does_not_silence_the_round(self):
+        swap = Card("Swap", 7, 4, 3, "Plain", parse_effect("Power Exchange"))
+        clock = Card("Clock", 7, 4, 3, "Plain", parse_effect("Night: Power +2"))
+        for odd in (swap, clock):
+            s = State((Player((odd,) + PLAIN[:3]), Player((odd,) + PLAIN[:3])))
+            self.assertTrue(0 < plan(s, 0).win_probability < 1)
+
     def test_responder_answers_the_observed_card(self):
         s = State((Player(PLAIN), Player(PLAIN)), leader=1)
         p = plan(s, 0, observed_card=2)

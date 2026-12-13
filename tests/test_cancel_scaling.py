@@ -76,9 +76,9 @@ class CancelScalingTests(unittest.TestCase):
         b=card("b",power=8,ability="Stop Opp. Bonus")
         self.assertTrue(duel(a,b).players[0].last_won)  # b's Stop Bonus never acts: 10 > 8
 
-    def test_recursive_copy_remains_rejected(self):
-        with self.assertRaises(ValueError):
-            duel(card("a",ability="Copy: Opp. Ability"),card("b",ability="Copy: Opp. Ability"))
+    def test_two_copies_of_each_other_give_nothing(self):
+        result=duel(card("a",power=8,ability="Copy: Opp. Ability"),card("b",power=7,ability="Copy: Opp. Ability"))
+        self.assertTrue(result.players[0].last_won)
 
     def test_copy_damage_uses_base_then_own_fury(self):
         a=card("a",power=10,damage=2,ability="Copy: Opp. Damage")
