@@ -21,9 +21,9 @@ Read this first in a new chat. It lists where things stand, the rules, and what'
 - CI (`.github/workflows/checks.yml`) runs once per commit, skipping `claude/vod-gaps`. The last run passed.
 
 ## What's not in git (only on Anti-Surfboard, in `local/`)
-- `matches.jsonl`: 4,234 training rows from the videos (backup: `matches.before-sapphire.jsonl`).
+- `matches.jsonl`: about 4,700 rows (videos + live matches; backup from before Mini Macho: `matches.before-macho.jsonl`).
 - `value_model.npz`: the live model (backup: `value_model.before-sapphire.npz`).
-- `human_policy.json`: the human-style opponent model, refit on 2,796 bids.
+- `human_policy.json`: the human-style opponent model, bids refit on 3,114 moves (2026-12-12, Mini Macho included).
 - `advisor-frames/`: every live Advisor frame with what it read (`readings.jsonl`).
 - `failures/`: saved frames from failed live reads.
 - `ADVISOR-STATUS.md`: the longer status write-up.
@@ -64,11 +64,13 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
    - A model on power, damage, stars, clan bonus, matchups, lead and round gained only +0.002 over random. That's noise.
    - "Plays like the Advisor, 20% of the time" gained +0.037, the best found. It needs a planner run per simulated move, too slow for rollouts.
    - So don't chase card prediction. After merging new video rows, refit the bids (`human-policy`) and check with `real-check`.
-5. **Merge the Mini Macho videos (needs the user's OK).** All 20 were re-read on 2026-12-12 with the fixed reader (`9e94ede`: opponent's-turn label, heart beside the life number, bets that leave the counter early). 13 of them had also been read with the old reader: 189 rounds before, 241 now; round 3 went 33 to 59, round 4 went 8 to 18.
-   - Rows to merge: `local/vod-batch-macho-final/` (334 rounds, 278 of which the engine replays). It is `local/vod-batch-macho2/` with 6 misread bid badges corrected by `local/vod-tools/heal_bids.py`.
-   - Bids come from the "xN" badge on a played card (N = bid + 1). Only badge misreads seen on video are corrected (`BADGE_MISREADS` in `recorder.py`). "The only bid that fits" is not enough: in 2 of 8 rounds checked on video it was wrong.
+5. **Mini Macho: done (2026-12-12).** 334 rounds merged, bids refit, `real-check` unchanged within noise (picks matched 38.8 / 44.0 / 60.3% in rounds 1-3).
+   - Bids come from the "xN" badge on a played card (N = bid + 1). Only badge misreads seen on video are corrected (`BADGE_MISREADS` in `recorder.py`).
+6. **WMDSapphire: re-read 2026-12-12, replacing the merged rows needs the user's OK.** Use `local/vod-batch-sapphire2-final/` (1,547 rounds, 1,438 before; round 3 went 347 to 405, round 4 went 122 to 151). It is `local/vod-batch-sapphire2/` with the errors found on video fixed by `local/vod-tools/clean_sapphire2.py`.
+   - Four rounds already merged have the same kind of wrong pillz correction and should be undone at the same time: Simple_dead part 40 (1834 s and 2344 s), part 51 (2244 s), Mini Macho Chef Rahmzay (555 s).
+   - **"The only value that fits the engine" is not proof.** Cards change after a video is made (Porcusite, Dookor, Yolow), and then the engine's only fit is a wrong one. The recorder no longer swaps 3 and 8, or 7 and 2, and adds back a bet of 1-2 pillz only when that count was seen on screen and we lead next.
+   - Rebuilt last rounds: round 4 was right in 13 of 13 sampled. Knock-outs before round 4 were wrong in 3 of 22 (the card has to be guessed). The 82 of those already merged from the other videos have not been checked.
    - After merging: refit bids, then run `real-check` from the main folder.
-6. **WMDSapphire videos:** same screen layout, read with the old reader, so they miss rounds the same way, and their 133 rebuilt last rounds may hold bids that are too low for the loser. Re-reading them and replacing the merged rows needs the user's OK.
 7. **Older videos show cards with other stats than today's catalog** (Dark Lumia is 8/2 in one, 7/4 now). Those rounds don't replay and are left out of `real-check`.
 8. **Video reader:** French client videos aren't supported yet.
 

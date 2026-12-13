@@ -92,17 +92,16 @@ def infer_day(before: State, ours: Move, theirs: Move, after: State):
     return fits.pop() if len(fits) == 1 else None
 
 
-# Digits the OCR mixes up on the HUD and bets, seen on video: "11" read "17"
-# on a poisoned (green) life bar, a starting "12" read "17", "3" vs "8".
-CONFUSED = {"7": ("1", "2"), "3": ("8",), "8": ("3",)}
+# Digits the OCR mixes up on the HUD, seen on video: "11" read "17" on a
+# poisoned (green) life bar, a starting "12" read "17". Nothing else: "3" <-> "8"
+# and "7" -> "2" swaps were checked on video and the number read was right every
+# time. The engine disagreed because the card's ability had changed since the
+# video (Porcusite, Dookor), or the board was read with a bet already gone.
+CONFUSED = {17: (11, 12)}
 
 
 def _confusions(value):
-    text, out = str(value), []
-    for i, ch in enumerate(text):
-        for alt in CONFUSED.get(ch, ()):
-            out.append(int(text[:i] + alt + text[i + 1:]))
-    return out
+    return CONFUSED.get(value, ())
 
 
 # Bids come from the "xN" badge on a played card (N = bid + 1). Misreads seen on
@@ -165,7 +164,9 @@ def restore_bet(before: State, after: State, ours: Move, theirs: Move, seen=()):
     else None. Everything else on the board (both lives, their pillz) must be
     what the engine gives, and it must give one value only for our pillz.
     With and without Fury differ by 3 when the lives cannot tell (a lost
-    round): then only the value also `seen` on the HUD during the clash."""
+    round): then only the value also `seen` on the HUD during the clash.
+    One or two pillz is as likely an opponent's ability or a card changed since
+    the video as a bet: then only a value `seen`, and only when we lead next."""
     read, values = after.players[0].pillz, set()
     for f0 in (False, True):
         for f1 in (False, True):
@@ -181,6 +182,8 @@ def restore_bet(before: State, after: State, ours: Move, theirs: Move, seen=()):
     if len(values) != 1 or min(values) <= read:
         return None
     value = values.pop()
+    if value - read < 3 and (before.leader == 0 or value not in seen):
+        return None
     players = (replace(after.players[0], pillz=value), after.players[1])
     return replace(after, players=players), {"field": "after[0].pillz", "read": read, "used": value}
 

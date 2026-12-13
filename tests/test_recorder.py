@@ -98,6 +98,29 @@ class RecorderTests(unittest.TestCase):
         self.assertIs(entry["replays"], True)
         self.assertNotIn("corrected", clean)
 
+    def test_pillz_read_right_is_not_swapped_to_suit_the_engine(self):
+        # Porcusite gave 5 pillz back on video (3 -> 8) but not in today's card
+        # list. The 8 was read right: "8" -> "3" must not be assumed.
+        after = resolve(START, Move(0, 9), Move(2, 1))                   # 3 left
+        shown = replace(after, players=(replace(after.players[0], pillz=8), after.players[1]))
+        with tempfile.TemporaryDirectory() as d:
+            entry = MatchRecorder(Path(d) / "m.jsonl").round(
+                "m1", "vod", START, shown, ((9, None, None, None), (None, None, 1, None)), pillz_seen=())
+        self.assertEqual((entry["after"][0]["pillz"], entry["replays"]), (8, False))
+        self.assertNotIn("corrected", entry)
+
+    def test_small_missing_pillz_is_not_taken_for_a_bet(self):
+        # An ability or a changed card takes 1-2 pillz too: such a gap is a bet
+        # only when we lead next and the fuller count was on the HUD.
+        theirs_lead = replace(START, leader=1)
+        for start, seen, put_back in ((theirs_lead, {9}, True), (theirs_lead, (), False), (START, {9}, False)):
+            after = resolve(start, Move(0, 3), Move(2, 1))               # 9 left
+            short = replace(after, players=(replace(after.players[0], pillz=8), after.players[1]))
+            with tempfile.TemporaryDirectory() as d:
+                entry = MatchRecorder(Path(d) / "m.jsonl").round(
+                    "m1", "vod", start, short, ((3, None, None, None), (None, None, 1, None)), pillz_seen=seen)
+            self.assertEqual(("corrected" in entry, entry["after"][0]["pillz"]), (put_back, 9 if put_back else 8))
+
     def test_misread_bid_badge_corrected(self):
         # Badge "x8" (bid 7) read "x3", "x6" read "x5", "x11" read "x1".
         for bid, read in ((7, 2), (5, 4), (10, 0)):
