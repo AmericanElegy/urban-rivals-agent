@@ -69,7 +69,7 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
 6. **WMDSapphire: re-read 2026-12-12, replacing the merged rows needs the user's OK.** Use `local/vod-batch-sapphire2-final/` (1,547 rounds, 1,438 before; round 3 went 347 to 405, round 4 went 122 to 151). It is `local/vod-batch-sapphire2/` with the errors found on video fixed by `local/vod-tools/clean_sapphire2.py`.
    - Four rounds already merged have the same kind of wrong pillz correction and should be undone at the same time: Simple_dead part 40 (1834 s and 2344 s), part 51 (2244 s), Mini Macho Chef Rahmzay (555 s).
    - **"The only value that fits the engine" is not proof.** Cards change after a video is made (Porcusite, Dookor, Yolow), and then the engine's only fit is a wrong one. The recorder no longer swaps 3 and 8, or 7 and 2, and adds back a bet of 1-2 pillz only when that count was seen on screen and we lead next.
-   - Rebuilt last rounds: round 4 was right in 13 of 13 sampled. Knock-outs before round 4 were wrong in 3 of 22 (the card has to be guessed). The 82 of those already merged from the other videos have not been checked.
+   - Rebuilt last rounds: round 4 was right in 12 of 12 picked at random, and in 6 of 7 that differed from the old reading (the wrong one is left out). Knock-outs before round 4 were wrong in 3 of 22 (the card has to be guessed). The 82 of those already merged from the other videos have not been checked.
    - After merging: refit bids, then run `real-check` from the main folder.
 7. **Older videos show cards with other stats than today's catalog** (Dark Lumia is 8/2 in one, 7/4 now). Those rounds don't replay and are left out of `real-check`.
 8. **Video reader:** French client videos aren't supported yet.
