@@ -23,6 +23,14 @@ class OfficialWordingTests(unittest.TestCase):
             self.assertTrue(card.ability_parsed, name)
             self.assertTrue(card.ability_text.startswith(f"Infiltrates({clans}):"), card.ability_text)
 
+    def test_clan_lists_with_typos_name_real_clans(self):
+        # "Sakrohm o Vortex" left Synapsburg without an ability in a Vortex
+        # hand; seven recorded rounds replay only with it.
+        for name, clans in (("Synapsburg", "GHEIST|Hive|Riots|Sakrohm|Vortex"),
+                            ("Phalloide Ld", "Cosmohnuts|Freaks|Raptors|Riots|Skeelz"),
+                            ("Dark Blaaster", "Bangers|Fang Pi Clang|GhosTown|La Junta")):
+            self.assertTrue(self.top(name).ability_text.startswith(f"Infiltrates({clans}):"), self.top(name).ability_text)
+
     def test_life_lost_slash_is_not_a_day_night_pair(self):
         card = self.catalog.evolutions("Wachtmann")[-2]
         self.assertEqual(card.ability_text, "Infiltrates(Frozn|Jungo|Komboka|Roots|Ulu Watu|Zenith): +1 Attack Per Life Lost")

@@ -16,7 +16,7 @@ def sample(advice, rng):
 def main():
     parser = argparse.ArgumentParser(description="Urban Rivals local strategy agent")
     parser.add_argument("command", choices=("advise", "simulate", "serve", "inspect", "replay", "verify-match", "verify-log", "coverage", "reference",
-                                                 "selfplay", "train-value", "arena", "improve", "vod", "vod-stats", "human-policy", "session-report", "real-check"))
+                                                 "selfplay", "train-value", "arena", "improve", "vod", "vod-stats", "human-policy", "session-report", "real-check", "deck-check"))
     parser.add_argument("state", nargs="?", help="State JSON, canvas PNG, or manifest for the selected command")
     parser.add_argument("--side", type=int, choices=(0, 1), default=0)
     parser.add_argument("--observed-card", type=int)
@@ -28,6 +28,7 @@ def main():
     parser.add_argument("--port", type=int, default=8876)
     parser.add_argument("--output", default="local", help="Local canvas/receipt directory")
     parser.add_argument("--epochs", type=int, default=8, help="train-value: passes over the data")
+    parser.add_argument("--deals", type=int, default=400, help="deck-check: matches played per deck")
     parser.add_argument("--hours", type=float, default=12.0, help="session-report: how far back to look")
     parser.add_argument("--generations", type=int, default=3, help="improve: model-plays-model rounds")
     parser.add_argument("--opponent", choices=("self", "human"), default="self",
@@ -175,6 +176,17 @@ def main():
             from PIL import Image
             report=CanvasReader().diagnostics(Image.open(args.state).convert("RGB").resize((1318,744)))
             print(json.dumps(report,indent=2,ensure_ascii=True))
+            return
+        if args.command == "deck-check":
+            # python -m urban_rivals deck-check ["X-0DUS 4, Dr Sheleto 2, ..."]: the deck (by default
+            # the one last played live) against recorded opponents, and swaps worth making.
+            from .deck_check import check
+            path = Path("local") / "matches.jsonl"
+            rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+            report = check(rows, args.state, args.deals, args.workers)
+            out = Path("local") / "deck-check.md"
+            out.write_text(report, encoding="utf-8")
+            print(report + f"\nSaved to {out}")
             return
         if args.command == "session-report":
             from .session_report import write

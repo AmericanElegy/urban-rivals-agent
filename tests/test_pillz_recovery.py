@@ -25,6 +25,13 @@ class PillzRecoveryTests(unittest.TestCase):
         result=resolve(state(vortex,card("winner",power=9)),Move(0,0),Move(0,0))
         self.assertEqual(result.players[0].pillz,13)
 
+    def test_fury_pillz_count_as_spent(self):
+        # Live, 14 Dec 2026: X-0DUS bet 4 + Fury from 7 pillz, lost, and had 5.
+        vortex=card("vortex",bonus="Defeat: Recover 2 Pillz Out Of 3",clan="Vortex")
+        s=state(vortex,card("enemy",power=9))
+        out=resolve(s,Move(0,4,True),Move(0,6))
+        self.assertEqual(out.players[0].pillz,s.players[0].pillz-7+5)
+
     def test_recovery_does_not_trigger_on_victory(self):
         vortex=card("vortex",bonus="Defeat: Recover 2 Pillz Out Of 3",power=9,clan="Vortex")
         result=resolve(state(vortex,card("loser",power=1)),Move(0,2),Move(0,0))

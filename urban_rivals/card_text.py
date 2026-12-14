@@ -25,9 +25,19 @@ def _pages():
     return {p["url"]: p for p in _reference().get("official_evolution_pages", [])}
 
 
+@lru_cache(maxsize=1)
+def _clans():
+    """Clan names by their letters, as the cards themselves spell them."""
+    return {lvl["clan"].lower().rstrip("s"): lvl["clan"]
+            for page in _pages().values() for lvl in page.get("levels") or () if lvl.get("clan")}
+
+
 def _clan_list(raw):
-    parts = re.split(r",\s*(?:or\s+)?|\s+or\s+|\s+and\s+|\s*&\s*", raw.strip())
-    return tuple(p.strip() for p in parts if p.strip())
+    # The official text has typos: "Sakrohm o Vortex", "Cosmohnut", "Ghostown".
+    # A list entry that is no clan's name never matched, so Synapsburg had no
+    # ability in a Vortex hand.
+    parts = re.split(r",\s*(?:or\s+)?|\s+or?\s+|\s+and\s+|\s*&\s*", raw.strip())
+    return tuple(_clans().get(p.strip().lower().rstrip("s"), p.strip()) for p in parts if p.strip())
 
 
 _PATTERNS = {

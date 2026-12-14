@@ -872,8 +872,10 @@ def resolve(state: State, first: Move, second: Move, detail: dict | None = None)
             if e.stat=="recover_pillz":
                 # The attack allocation includes the free pill. Official
                 # recovery rounds the stated fraction down, minimum one.
+                # Fury's three pillz count too (a live round and three from videos).
                 for target in targets:
-                    pillz[target]+=max(e.minimum,(moves[target].pillz+1)*e.amount//e.divisor)
+                    stake=moves[target].pillz+1+(3 if moves[target].fury else 0)
+                    pillz[target]+=max(e.minimum,stake*e.amount//e.divisor)
                 continue
             if e.stat == "ko":
                 for target in targets:

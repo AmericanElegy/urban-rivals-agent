@@ -949,13 +949,59 @@ class CanvasReader:
         red=(((hue<6)|(hue>168))&(sat>150)&(val>100)).sum()*(1318/w)**2
         return not (blue>=133 and red>=60)
 
+    def printed_bet(self,image,x,side):
+        """The bet on a greyed card's label, "x6 / ROUND 1" (six with the free
+        pill), which the game shows since 13 Dec 2026. None when unsure."""
+        from PIL import Image
+        full=getattr(self,"capture",None)
+        if (full is not None and full.width>image.width
+                and abs(full.width/full.height-image.width/image.height)<.02):
+            image=full
+        w,h=image.size
+        y=.695 if side==0 else .245
+        crop=image.crop((int((x-.034)*w),int((y-.02)*h),int((x+.036)*w),int((y+.05)*h)))
+        scale=max(1,round(240/crop.width))
+        label=re.compile(r"[x×]\s*(\d{1,2})\s*roun",re.I)
+        def read(times,minimum):
+            return label.search(self.ocr.text(crop.resize((crop.width*times,crop.height*times),Image.LANCZOS),(0,0,1,1),minimum))
+        match=read(scale,.75)
+        if match is None:
+            # Read faintly: the digit reader or another size has to agree.
+            match=read(scale,.4)
+            if match is None:
+                return None
+            digit=image.crop((int((x+.001)*w),int((y-.002)*h),int((x+.018)*w),int((y+.026)*h)))
+            if self.ocr.number(digit,(0,0,1,1)).strip()!=match[1]:
+                again=read(scale+1,.4)
+                if again is None or again[1]!=match[1]:
+                    return None
+        count=int(match[1])
+        return count-1 if 1<=count<=40 else None
+
+    def printed_lead(self,image,x,side):
+        """Whether a greyed card was played first in its round: the bar under
+        its bet is yellow, or blue when it answered. None without a bar."""
+        import numpy as np
+        w,h=image.size
+        y=.695 if side==0 else .245
+        p=np.asarray(image.convert("RGB"))[int((y+.035)*h):int((y+.075)*h),int((x-.03)*w):int((x+.035)*w)].astype("int16")
+        r,g,b=p[...,0],p[...,1],p[...,2]
+        yellow=((r>190)&(g>130)&(b<110)).sum(axis=1).max(initial=0)
+        blue=((b>190)&(r<140)&(g>110)).sum(axis=1).max(initial=0)
+        long=.3*p.shape[1]
+        if max(yellow,blue)<long or min(yellow,blue)>=long:
+            return None
+        return bool(yellow>blue)
+
     def played_pillz(self,image,x,side):
         """Read only verified dimmed-card markers, including the free pill.
-        A greyed card (GREY_PLAYED) is played with its bid not shown:
-        UNREAD_SPEND, worked out from the life/pillz change in board()."""
+        A greyed card (GREY_PLAYED) is played: its bid is read off its label,
+        or, where that can't be read, UNREAD_SPEND and worked out from the
+        life/pillz change in board()."""
+        if self.GREY_PLAYED and self.grey_card(image,x,side):
+            bid=self.printed_bet(image,x,side)
+            return UNREAD_SPEND if bid is None else bid
         if not self.played_marker(image,x,side):
-            if self.GREY_PLAYED and self.grey_card(image,x,side):
-                return UNREAD_SPEND
             return None
         y=.695 if side==0 else .245
         count=None
@@ -1405,6 +1451,14 @@ class CanvasReader:
             leader,observed=1,lifted[0]
         if awaiting:
             leader=1
+        if previous and previous.round==round_no-1 and self.GREY_PLAYED:
+            # The bar under last round's bets says who went first. Right even
+            # when that round's board never showed their lead.
+            first={(side==0)==lead for side in range(2)
+                   for i in set(used[side])-set(previous.players[side].used) if spent[side][i]>=0
+                   for lead in (self.printed_lead(image,self.CENTERS[i],side),) if lead is not None}
+            if len(first)==1 and previous.leader!=(0 if first=={True} else 1):
+                previous=replace(previous,leader=1-previous.leader)
         if previous:
             new=[set(used[i])-set(previous.players[i].used) for i in range(2)]
             if round_no==previous.round:
@@ -1451,7 +1505,7 @@ class CanvasReader:
                     # A greyed card does not show its bid. First try the bids
                     # the pillz change allows (with or without Fury), then
                     # every bid the player could afford.
-                    if pending[side] or spent[side][index]==UNREAD_SPEND:
+                    if pending[side] or spent[side][index]==UNREAD_SPEND or spent[side][index]>previous.players[side].pillz:
                         if strict:
                             change=previous.players[side].pillz-pillz[side]
                             return tuple(b for b in (change,change-3) if 0<=b<=previous.players[side].pillz)
@@ -1719,6 +1773,24 @@ class VisionSession:
             res["recommendation"] = self._last_recommendation
         return res
 
+    def _bet_just_placed(self,board):
+        """The same round again, but with fewer of our pillz: our bet is paid
+        while the banner still says YOUR TURN for a moment (live, 14 Dec 2026:
+        it advised a 0-pillz card and recorded round 2 as starting with 0).
+        The same reading twice in a row corrects a first one that was wrong."""
+        old,new=self.state,board.state
+        if (old is None or new.round!=old.round or new.players[0].hand!=old.players[0].hand
+                or [p.used for p in new.players]!=[p.used for p in old.players]
+                or new.players[0].pillz>=old.players[0].pillz):
+            self._paid_board=None
+            return False
+        seen=(new,board.observed_card)
+        if getattr(self,"_paid_board",None)==seen:
+            self._paid_board=None
+            return False
+        self._paid_board=seen
+        return True
+
     def step(self,image):
         # Avoid a full-screen detector pass before a complete round-board read.
         # Menus, results, login screens and stake panels retain full-screen OCR.
@@ -1806,6 +1878,11 @@ class VisionSession:
                 if not settled:
                     return {"status":"Waiting for a second matching board reading", "action":None}
                 self.board_candidate=None
+            elif self.advisor and self._bet_just_placed(board):
+                res={"status":"Advisor: bet placed; waiting for the round","action":None}
+                if getattr(self,"_last_recommendation",None) is not None:
+                    res["recommendation"]=self._last_recommendation
+                return res
             if (self.recorder is not None and self.state is not None
                     and board.state.round==self.state.round+1):
                 self.recorder.round(self.session_id,self.mode,self.state,board.state,board.spent)

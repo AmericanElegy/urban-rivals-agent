@@ -1,4 +1,4 @@
-# Handoff: Urban Rivals Advisor (as of 2026-12-13)
+# Handoff: Urban Rivals Advisor (as of 2026-12-14)
 
 Read this first in a new chat. It lists where things stand, the rules, and what's next.
 
@@ -21,7 +21,7 @@ Read this first in a new chat. It lists where things stand, the rules, and what'
 - CI (`.github/workflows/checks.yml`) runs once per commit, skipping `claude/vod-gaps`. The last run passed.
 
 ## What's not in git (only on Anti-Surfboard, in `local/`)
-- `matches.jsonl`: about 4,850 rows (videos + live matches). The live server adds rows while the user plays, so never overwrite it from an old copy; `local/vod-tools/fix_knockouts.py` shows the safe way. Latest backup: `matches.before-knockouts.jsonl`.
+- `matches.jsonl`: about 4,850 rows (videos + live matches). The live server adds rows while the user plays, so never overwrite it from an old copy; `local/vod-tools/fix_knockouts.py` shows the safe way. Latest backup: `matches.before-printed-bets.jsonl`. On 2026-12-14, 83 rows got a corrected card name (Car0, Dj0, El D10S, Olga Cr had been read as Icaro, Jo, Elios, ROI; `local/vod-tools/lookalike_names.py`).
 - `value_model.npz`: the live model (backup: `value_model.before-sapphire.npz`).
 - `human_policy.json`: the human-style opponent model, bids refit on 3,204 moves (2026-12-13).
 - `advisor-frames/`: every live Advisor frame with what it read (`readings.jsonl`).
@@ -52,6 +52,13 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
   - Still ignored: "Versus" cards whose clan list isn't in our data (Igniss, Jed LeRouge, Wendy, Gheistling, BeatsGPT), seven Leaders (Hekate, Kate, Eklore, Morphun, Fractal, Administrator, Mr Big Duke), Nemo Cr's Rebirth and Genesis. `tests/test_official_wording.py` lists them.
   - A Copy that copies another Copy is now followed, and two Damage Imposes swap: all 11 recorded rounds with one replay. For pairings still unproven (two Exchanges, Impose with Exchange) the planner estimates instead of giving no advice for the round (`_resolve_or_guess`).
   - The 285 rounds that still don't replay are mostly cards that changed after the video. `local/vod-tools/why_not.py "Card name"` shows the engine's result next to the screen's. All live rounds replay.
+- Fixed on 2026-12-14, from the user's morning match (**the server the user runs was started 2026-12-13 08:28, so it has none of this, nor the faster `774dba9`, until it is restarted**):
+  - The game now prints each bet on the played card ("x6 / ROUND 1") with a bar, yellow for who went first. The Advisor reads both (`printed_bet`, `printed_lead`), so live rows get exact bets for both players.
+  - For a moment after our bet the banner still says YOUR TURN while the pillz are already paid. It was read as a new turn with 0 pillz (`_bet_just_placed`).
+  - Synapsburg had no ability when it joined Vortex: typos in the official clan lists ("Sakrohm o Vortex"). It now counts in the advice for the user's GHEIST/Vortex deck.
+  - "Recover 2 Pillz Out Of 3" counts Fury's 3 pillz too (a live round and three from videos; none disagree).
+- **Deck check:** `Deck-Check.ps1 [-Deck "X-0DUS 4, ..."]` (`deck_check.py`, about 35 minutes): strength of a deck against recorded opponents, its weakest cards, and swaps tested by playing matches. Writes `local/deck-check.md`.
+- **Deck list:** `local/DECK-LIST.md`, the 98 decks of the streamers with names and playstyles.
 - **Match report:** `Session-Report.ps1 -Hours 12` compares the Advisor's suggestion with what was played, round by round.
 - The only live errors left are single frames caught mid-animation, which the Advisor skips.
 
