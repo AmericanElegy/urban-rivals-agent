@@ -27,6 +27,20 @@ class PrintedBetTests(unittest.TestCase):
                 for x, bet in zip(reader.CENTERS, bets[side])] for side in (0, 1)]
         self.assertEqual(led, [[None, False, None, True], [None, False, True, None]])
 
+    def test_a_played_card_with_gold_behind_its_stars(self):
+        # Live, 16 Dec 2026: the gold statue behind the opponent's leftmost
+        # card lit its star test, so Krudo&Kravian (bet 7, round 2) looked
+        # unplayed and round 3 got no advice. Player names are blacked out.
+        from urban_rivals.vod import AdvisorReader
+        reader = AdvisorReader()
+        reader.capture = Image.open(FRAMES / "statue_behind_played_card.jpg").convert("RGB")
+        board = reader.capture.resize((1318, 744))
+        self.assertFalse(reader.grey_card(board, reader.CENTERS[0], 1))
+        bets = [[reader.played_pillz(board, x, side) for x in reader.CENTERS] for side in (0, 1)]
+        self.assertEqual(bets[1][0], 7)
+        self.assertEqual([b is not None for b in bets[0]], [False, True, True, False])
+        self.assertEqual([b is not None for b in bets[1]], [True, False, True, False])
+
 
 if __name__ == "__main__":
     unittest.main()

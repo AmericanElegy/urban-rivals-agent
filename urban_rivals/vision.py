@@ -1001,6 +1001,15 @@ class CanvasReader:
         if self.GREY_PLAYED and self.grey_card(image,x,side):
             bid=self.printed_bet(image,x,side)
             return UNREAD_SPEND if bid is None else bid
+        if self.GREY_PLAYED and self.printed_lead(image,x,side) is not None:
+            # Played, though its stars looked lit: the gold statue behind the
+            # leftmost card (live, 16 Dec 2026: Krudo&Kravian, round 3 without
+            # advice) or the yellow ROUND banner sweeping over it. Its label's
+            # bar and bet both show; on all saved frames the two together came
+            # only from played cards.
+            bid=self.printed_bet(image,x,side)
+            if bid is not None:
+                return bid
         if not self.played_marker(image,x,side):
             return None
         y=.695 if side==0 else .245
