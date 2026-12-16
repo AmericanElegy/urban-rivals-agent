@@ -1,4 +1,4 @@
-# Handoff: Urban Rivals Advisor (as of 2026-12-14)
+# Handoff: Urban Rivals Advisor (as of 2026-12-16)
 
 Read this first in a new chat. It lists where things stand, the rules, and what's next.
 
@@ -57,6 +57,9 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
   - For a moment after our bet the banner still says YOUR TURN while the pillz are already paid. It was read as a new turn with 0 pillz (`_bet_just_placed`).
   - Synapsburg had no ability when it joined Vortex: typos in the official clan lists ("Sakrohm o Vortex"). It now counts in the advice for the user's GHEIST/Vortex deck.
   - "Recover 2 Pillz Out Of 3" counts Fury's 3 pillz too (a live round and three from videos; none disagree).
+- The user restarted the server on 2026-12-15 15:30 with the 12-14 code. Before that, the old code skipped whole rounds on the new client's printed bets ("Resource or attack count is unreadable").
+- Fixed on 2026-12-16: with one card left in round 4 the game opens the stake panel at once **whoever leads**. When the opponent leads, the Advisor now takes their raised last card (title read above the panel) and advises the bid (live: Dark Carlos led, no advice was given). Round 3 is recorded from that panel when exactly one play fits, marked `filled` (`_record_round3`). Round 4 itself is still not recorded live.
+- The Flag button/F8 did not reach the server on 2026-12-15 (no folder; a flag posted by hand saved fine). Cause not found yet.
 - **Deck check:** `Deck-Check.ps1 [-Deck "X-0DUS 4, ..."]` (`deck_check.py`, about 35 minutes): strength of a deck against recorded opponents, its weakest cards, and swaps tested by playing matches. Writes `local/deck-check.md`.
 - **Deck list:** `local/DECK-LIST.md`, the 98 decks of the streamers with names and playstyles.
 - **Match report:** `Session-Report.ps1 -Hours 12` compares the Advisor's suggestion with what was played, round by round.

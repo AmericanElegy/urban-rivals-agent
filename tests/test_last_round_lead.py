@@ -15,14 +15,24 @@ ROUND3 = State((Player(OURS, 9, 8, (0, 3)), Player(THEIRS, 8, 7, (0, 3))), leade
 
 
 class Reader:
-    def __init__(self, hud, title):
-        self.hud, self.title = hud, title
+    def __init__(self, hud, title, raised=""):
+        self.hud, self.title, self.raised = hud, title, raised
 
     def read_resources(self, image):
         return dict(self.hud)
 
     def text(self, image, box, minimum=.8):
-        return self.title
+        # The raised card's title band, above the panel.
+        return self.raised if box[1] < .08 else self.title
+
+
+class Recorder:
+    def __init__(self):
+        self.rounds = []
+
+    def round(self, match_id, mode, before, after, spent, **marks):
+        self.rounds.append((before, after, spent, marks))
+        return {}
 
 
 class LastRoundLeadTests(unittest.TestCase):
@@ -76,6 +86,51 @@ class LastRoundLeadTests(unittest.TestCase):
         s = self.session(self.free)
         s.state = None
         self.assertIsNone(s._last_round_lead(None))
+
+
+# The same hands, but we lead round 3, so they lead round 4 (live, 16 Dec 2026).
+WE_LEAD = State((Player(OURS, 9, 8, (0, 3)), Player(THEIRS, 8, 7, (0, 3))), leader=0, round=3, day=True)
+
+
+class TheyLeadRoundFourTests(unittest.TestCase):
+    def setUp(self):
+        # Round 3: our Bravo with 1 pill, their Foxtrot with 3; Golf is left.
+        self.after = resolve(WE_LEAD, Move(1, 1), Move(1, 3))
+        self.assertEqual((self.after.round, self.after.leader), (4, 1))
+        p0, p1 = self.after.players
+        self.hud = {"our_life": p0.life, "opponent_life": p1.life,
+                    "opponent_pillz": p1.pillz, "our_pillz": p0.pillz}
+
+    def session(self, raised):
+        s = VisionSession(Reader(self.hud, "CHARLIE", raised), execute=False, advisor=True,
+                          iterations=10, mode="efc", recorder=Recorder())
+        s.state = WE_LEAD
+        s._note_round3_hud(None)
+        return s
+
+    def test_their_raised_last_card_is_their_lead(self):
+        s = self.session("GOLF")
+        result = s._last_round_lead(None)
+        self.assertIsNotNone(result)
+        self.assertEqual(result["round"], 4)
+        self.assertEqual(result["board"]["leader"], 1)
+        self.assertEqual(result["board"]["observed"], 2)          # Golf
+        self.assertEqual(OURS[result["recommendation"]["card_index"]].name, "Charlie")
+
+    def test_round_3_is_recorded_once_when_it_is_the_only_fit(self):
+        s = self.session("GOLF")
+        s._last_round_lead(None)
+        s.reader.title = "CHARLIE "                # a new reading, past the cache
+        s._last_round_lead(None)
+        self.assertEqual(len(s.recorder.rounds), 1)
+        before, after, spent, marks = s.recorder.rounds[0]
+        self.assertEqual(after, self.after)
+        self.assertEqual((spent[0][1], spent[1][1]), (1, 3))
+        self.assertTrue(marks["filled"])
+
+    def test_no_advice_when_the_raised_card_contradicts_the_hud(self):
+        # Foxtrot raised would mean Golf played round 3, which the HUD rules out.
+        self.assertIsNone(self.session("FOXTROT")._last_round_lead(None))
 
 
 if __name__ == "__main__":

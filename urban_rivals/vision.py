@@ -1666,14 +1666,19 @@ class VisionSession:
         seen[1].add((hud["our_life"],hud["opponent_life"],hud["opponent_pillz"],hud["our_pillz"]))
 
     def _last_round_lead(self,image):
-        """Advisor: leading round 4 with one card left, the game skips the
-        YOUR TURN board and opens the stake panel at once, so only the bid
-        is left to advise. Work out the round-4 board from the round-3 board
-        already read: every round-3 play is resolved by the engine and kept
-        only if it gives the lives and opponent pillz on the HUD, our pillz
-        as a HUD showed them before the panel opened (the panel's HUD has
-        our stake taken off), and our last card named on the panel. Advice is given only when every
-        surviving board leads to the same move; otherwise none (no guess)."""
+        """Advisor: with one card left in round 4 the game skips the YOUR
+        TURN board and opens the stake panel at once, whoever leads, so only
+        the bid is left to advise. Work out the round-4 board from the
+        round-3 board already read: every round-3 play is resolved by the
+        engine and kept only if it gives the lives and opponent pillz on the
+        HUD, our pillz as a HUD showed them before the panel opened (the
+        panel's HUD has our stake taken off), and our last card named on the
+        panel. When they lead round 4, their last card is the raised one;
+        where its title is read above the panel it must match (live, 16 Dec
+        2026: Dark Carlos led round 4 and no advice was given). Advice is
+        given only when every surviving board leads to the same move;
+        otherwise none (no guess). When exactly one round-3 play fits, that
+        round is recorded too, marked as rebuilt."""
         state=self.state
         if state is None or state.round!=3 or not hasattr(self.reader,"read_resources"):
             return None
@@ -1682,6 +1687,9 @@ class VisionSession:
         except (RecognitionError,ValueError):
             return None
         title=normalize(self.reader.text(image,(.12,.08,.55,.3),.8)) if hasattr(self.reader,"text") else ""
+        # A raised card's title sits above the other cards' (y about .09
+        # against .155), clear of the panel.
+        raised=normalize(self.reader.text(image,(.1,.065,.97,.125),.5)) if hasattr(self.reader,"text") else ""
         # Our pillz before any stake: from frames after round 3 with no panel
         # open that show the same lives and opponent pillz. Unknown (None)
         # unless exactly one value was seen.
@@ -1689,13 +1697,16 @@ class VisionSession:
         free={r[3] for r in (seen[1] if seen and seen[0]==state else ())
               if r[:3]==(hud["our_life"],hud["opponent_life"],hud["opponent_pillz"]) and r[3]>=hud["our_pillz"]}
         our_pillz=free.pop() if len(free)==1 else None
-        key=(state,tuple(sorted(hud.items())),title,our_pillz)
+        key=(state,tuple(sorted(hud.items())),title,raised,our_pillz)
         cache=getattr(self,"_lead_cache",None)
         if cache is not None and cache[0]==key:
             return cache[1]
         result=None
         ours,theirs=state.players
-        boards=set()
+        boards={}
+        fits=[]
+        unused=[i for i in range(len(theirs.hand)) if i not in theirs.used]
+        named=[i for i in unused if normalize(theirs.hand[i].name) in raised]
         for a in [i for i in range(len(ours.hand)) if i not in ours.used]:
             last=[i for i in range(len(ours.hand)) if i not in ours.used and i!=a]
             if len(last)!=1:
@@ -1715,15 +1726,24 @@ class VisionSession:
                                 except ValueError:
                                     continue
                                 p0,p1=after.players
-                                if (after.round==4 and after.leader==0 and not after.terminal
+                                if not (after.round==4 and not after.terminal
                                         and p0.life==hud["our_life"] and p1.life==hud["opponent_life"]
                                         and p1.pillz==hud["opponent_pillz"]
                                         and (p0.pillz==our_pillz if our_pillz is not None else p0.pillz>=hud["our_pillz"])):
-                                    boards.add(after)
+                                    continue
+                                # They lead round 4 with their last card.
+                                lead=None
+                                if after.leader==1:
+                                    left=[i for i in unused if i!=b]
+                                    if len(left)!=1 or (named and named!=left):
+                                        continue
+                                    lead=left[0]
+                                boards[after]=lead
+                                fits.append((Move(a,n0,f0),Move(b,n1,f1),after))
         if boards:
             moves={}
-            for board in boards:
-                rec=recommend_move(board,side=0,observed_card=None,mode=self.mode)
+            for board,lead in boards.items():
+                rec=recommend_move(board,side=0,observed_card=lead,mode=self.mode)
                 moves[(rec.card_index,rec.pillz,rec.fury)]=rec
             if len(moves)==1:
                 rec=next(iter(moves.values()))
@@ -1731,10 +1751,31 @@ class VisionSession:
                 board=next(iter(boards))
                 result={"status":f"Advisor: {rec.reason}","round":4,
                         "cards":[[c.name for c in p.hand] for p in board.players],
-                        "board":board_summary(board,None),
+                        "board":board_summary(board,boards[board]),
                         "recommendation":self._last_recommendation,"action":None}
+        self._record_round3(fits)
         self._lead_cache=(key,result)
         return result
+
+    def _record_round3(self,fits):
+        """Round 3 rebuilt on the round-4 stake panel: recorded once, only
+        when the cards, bids and the board after it are the only fit. Fury
+        is left unknown on a side where fits differ only in it."""
+        state=self.state
+        if (self.recorder is None or not fits
+                or getattr(self,"_round3_recorded",None)==self.session_id):
+            return
+        if (len({(o.card,o.pillz,t.card,t.pillz) for o,t,_ in fits})!=1
+                or len({a for _,_,a in fits})!=1):
+            return
+        fury=tuple(fits[0][i].fury if all(f[i].fury==fits[0][i].fury for f in fits) else None
+                   for i in range(2))
+        ours,theirs,after=fits[0]
+        bids=[[None]*len(p.hand) for p in state.players]
+        bids[0][ours.card],bids[1][theirs.card]=ours.pillz,theirs.pillz
+        if self.recorder.round(self.session_id,self.mode,state,after,bids,
+                               filled=True,fury_known=fury) is not None:
+            self._round3_recorded=self.session_id
 
     def _next_match(self):
         """Advisor: the match is over; the next one gets its own match id."""
@@ -1884,7 +1925,9 @@ class VisionSession:
                     res["recommendation"]=self._last_recommendation
                 return res
             if (self.recorder is not None and self.state is not None
-                    and board.state.round==self.state.round+1):
+                    and board.state.round==self.state.round+1
+                    and not (board.state.round==4
+                             and getattr(self,"_round3_recorded",None)==self.session_id)):
                 self.recorder.round(self.session_id,self.mode,self.state,board.state,board.spent)
             self.state=board.state
             self.observed=board.observed_card
