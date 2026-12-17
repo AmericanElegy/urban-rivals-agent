@@ -70,6 +70,25 @@ class BetPlacedTests(unittest.TestCase):
         self.assertEqual(self.session.state.players[0].life, 11)       # the bad board is not kept
         self.assertEqual(self.advised, [7, 7])
 
+    def test_a_round_is_recorded_once_when_a_failed_frame_puts_the_board_back(self):
+        # Live, 17 Dec 2026: the round was written, the frame then failed and
+        # the earlier board came back, so the next frame wrote it again.
+        later = replace(START, round=3, leader=1, players=(replace(START.players[0], used=(1, 3)),
+                                                          replace(START.players[1], used=(2, 1))))
+        written = []
+        self.session.recorder = SimpleNamespace(round=lambda *a, **k: written.append(a[3].round) or {})
+        failed = []
+
+        def recommend(state, **_):
+            if state.round == 3 and not failed:
+                failed.append(state)
+                raise ValueError("Leader cannot observe an opponent lead card")
+            return SimpleNamespace(reason="ok", to_dict=lambda: {})
+        with mock.patch.object(vision, "recommend_move", recommend):
+            self.run_boards(board(7), board(5, later), board(5, later))
+        self.assertEqual(written, [3])
+        self.assertEqual(self.session.state.round, 3)
+
 
 if __name__ == "__main__":
     unittest.main()

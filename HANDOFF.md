@@ -1,4 +1,4 @@
-# Handoff: Urban Rivals Advisor (as of 2026-12-16)
+# Handoff: Urban Rivals Advisor (as of 2026-12-17)
 
 Read this first in a new chat. It lists where things stand, the rules, and what's next.
 
@@ -58,8 +58,15 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
   - Synapsburg had no ability when it joined Vortex: typos in the official clan lists ("Sakrohm o Vortex"). It now counts in the advice for the user's GHEIST/Vortex deck.
   - "Recover 2 Pillz Out Of 3" counts Fury's 3 pillz too (a live round and three from videos; none disagree).
 - The user restarted the server on 2026-12-15 15:30 with the 12-14 code. Before that, the old code skipped whole rounds on the new client's printed bets ("Resource or attack count is unreadable").
-- Fixed on 2026-12-16: with one card left in round 4 the game opens the stake panel at once **whoever leads**. When the opponent leads, the Advisor now takes their raised last card (title read above the panel) and advises the bid (live: Dark Carlos led, no advice was given). Round 3 is recorded from that panel when exactly one play fits, marked `filled` (`_record_round3`). Round 4 itself is still not recorded live.
+- Fixed on 2026-12-16: with one card left in round 4 the game opens the stake panel at once **whoever leads**. When the opponent leads, the Advisor now takes their raised last card (title read above the panel) and advises the bid (live: Dark Carlos led, no advice was given). Round 3 is recorded from that panel when exactly one play fits, marked `filled` (`_record_round3`). Round 4 itself was not recorded live until 2026-12-17 (below).
 - Fixed on 2026-12-16 (flagged live): a played card counts as played when its label shows both the bar and a readable bet, even if its star test sees lit pixels. The gold statue behind the opponent's leftmost card in one arena, and the yellow ROUND banner, lit that test (Krudo&Kravian, round 3 without advice). On all saved frames the bar and bet together came only from played cards. `session-report` on the command line crashed (missing `import sys`, since 12-13); the server's own report was fine.
+- Fixed on 2026-12-17, from the user's morning matches:
+  - The user's Harrow Ld is level 3 (8/1 "Damage Impose"), the same numbers as level 4 ("Asymmetry: Damage Exchange"). Its stars sit on the art and are never counted. `StarCatalog.by_ability` now settles such levels by the words of the ability, also when the reader runs them together ("DamageImpose").
+  - One impossible board (a misread life) raised an error that ended the run, and the next frame started a new match with no memory. Now the frame is skipped (`VisionSession.step` keeps the state).
+  - A round was written up to three times when a frame failed right after it (the failed frame puts the earlier board back). Each round is now written once per match.
+  - One unread bid is filled in when exactly one value replays the round (`bid_inferred`).
+  - **Round 4 is now recorded live** (`_record_final`). No board follows it, so it is rebuilt from the last board and the HUD readings after it: only when exactly one choice of cards and bids gives a reading's lives and pillz and ends the match. The clash screen already shows the bids taken off the pillz but not the damage, so readings with the board's own lives are skipped. Marked `final`, like the video reader's.
+  - The result screen was missed in 6 of 9 matches: a "Kate's Contract" pop-up covers VICTORY. "PLAY AGAIN" with "BATTLE LOG" now counts as the result screen, and the result comes from the last round's lives when the title isn't read.
 - The Flag button/F8 did not reach the server on 2026-12-15 (no folder; a flag posted by hand saved fine). Cause not found yet.
 - **Deck check:** `Deck-Check.ps1 [-Deck "X-0DUS 4, ..."]` (`deck_check.py`, about 35 minutes): strength of a deck against recorded opponents, its weakest cards, and swaps tested by playing matches. Writes `local/deck-check.md`.
 - **Deck list:** `local/DECK-LIST.md`, the 98 decks of the streamers with names and playstyles.
@@ -87,7 +94,7 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
    - **Heavy jobs pause while the user plays:** start them with `python local/vod-tools/yield_to_play.py <command>`. The training ran during live matches and readings came every 3-4 s instead of about 2 (12 matches, none with all four rounds recorded).
    - **Reading speed:** each line of `local/advisor-frames/readings.jsonl` now has `wait` (capture until the bridge has the frame) and `read` (bridge) in seconds. On a quiet machine the read is about 0.6 s; find out where the rest goes. Rounds the user leads and plays within 2-3 s are missed.
 1. **Live matches.** Read `local/session-report.md` after the user plays; look first at rounds without advice and at win chances of 0% or 100%. Fix what it shows.
-   - **Confirm the round-4 fix live.** Play a match that the user leads in round 4, then check `local/advisor-frames/readings.jsonl` on the desktop for a "round 4" suggestion while the stake panel is open.
+   - **Confirm the round-4 fixes live.** Check `local/session-report.md` for round-4 rows (`final`) and results. Play a match that the user leads in round 4, then check `local/advisor-frames/readings.jsonl` on the desktop for a "round 4" suggestion while the stake panel is open.
 2. **Replay from the main folder only.** The trained model is `local/value_model.npz` in the folder the command runs from. `ur-dev` has no copy, so a replay or `real-check` run there quietly falls back to simulations and gives different advice (checked 2026-12-11: the live round-3 advice, Dr Sheleto with 1 pillz, was the model's; the 'different' replay was the simulation). The same board always gets the same advice.
 3. **First frame of a match:** it still takes about 2 s, mostly reading each card's power and damage.
 4. **Opponent model:** its bid side works (held-out log-likelihood −2.01 vs −2.59 for the default). Its card side doesn't, and more video moves won't fix it (checked 2026-12-12 on 4,247 rows):

@@ -1661,12 +1661,21 @@ class VisionSession:
         stake panel open, so our pillz are not yet lowered by a round-4
         stake (see _last_round_lead)."""
         state=self.state
-        if not (self.advisor and state is not None and state.round==3
+        if not (self.advisor and state is not None and state.round>=3
                 and hasattr(self.reader,"read_resources")):
             return
         try:
             hud=self.reader.read_resources(image)
         except (RecognitionError,ValueError):
+            return
+        # Every reading after the last board read, for the match's last
+        # round (see _record_final).
+        final=getattr(self,"_final_huds",None)
+        if final is None or final[0]!=state:
+            final=(state,set())
+            self._final_huds=final
+        final[1].add((hud["our_life"],hud["opponent_life"],hud["our_pillz"],hud["opponent_pillz"]))
+        if state.round!=3:
             return
         seen=getattr(self,"_round3_huds",None)
         if seen is None or seen[0]!=state:
@@ -1749,6 +1758,7 @@ class VisionSession:
                                     lead=left[0]
                                 boards[after]=lead
                                 fits.append((Move(a,n0,f0),Move(b,n1,f1),after))
+        self._lead_boards=(state,list(boards))
         if boards:
             moves={}
             for board,lead in boards.items():
@@ -1785,6 +1795,77 @@ class VisionSession:
         if self.recorder.round(self.session_id,self.mode,state,after,bids,
                                filled=True,fury_known=fury) is not None:
             self._round3_recorded=self.session_id
+
+    def _record_final(self,result=None):
+        """Advisor: the match's last round, which no board follows. Rebuilt
+        from the last board read (or the round-4 board worked out on the
+        stake panel, when only one was) and the HUD readings after it: kept
+        only when exactly one choice of cards and bids gives a reading's
+        lives and pillz in the engine and ends the match. A reading whose
+        lives are the board's own is skipped: the clash screen shows the
+        bids taken off the pillz before any damage (live, 17 Dec 2026).
+        result, when read, must agree. Returns the recorded row or None."""
+        state=self.state
+        if (self.recorder is None or state is None
+                or getattr(self,"_final_recorded",None)==self.session_id):
+            return None
+        seen=getattr(self,"_final_huds",None)
+        if not seen or seen[0]!=state:
+            return None
+        befores=[state]
+        lead=getattr(self,"_lead_boards",None)
+        if state.round==3 and lead is not None and lead[0]==state and len(lead[1])==1:
+            befores.append(lead[1][0])
+        fits=[]
+        for k,before in enumerate(befores):
+            lives=tuple(p.life for p in before.players)
+            options=[[Move(c,n,f) for c in range(len(p.hand)) if c not in p.used
+                      for f in (False,True) for n in range(p.pillz-3*f+1)] for p in before.players]
+            ends={}
+            for o in options[0]:
+                for t in options[1]:
+                    try:
+                        after=resolve(before,o,t)
+                    except ValueError:
+                        continue
+                    if not after.terminal:
+                        continue
+                    us,them=(p.life for p in after.players)
+                    if result is not None and (us==them or (us>them)!=(result=="victory")):
+                        continue
+                    key=(us,them,after.players[0].pillz,after.players[1].pillz)
+                    ends.setdefault(key,[]).append((k,o,t,after))
+            for hud in seen[1]:
+                if hud[:2]!=lives:
+                    fits.extend(ends.get(hud,()))
+        if (len({(k,o.card,o.pillz,t.card,t.pillz) for k,o,t,_ in fits})!=1
+                or len({tuple(p.life for p in a.players) for *_,a in fits})!=1):
+            return None
+        fury=tuple(fits[0][1+i].fury if all(f[1+i].fury==fits[0][1+i].fury for f in fits) else None
+                   for i in range(2))
+        k,ours,theirs,after=next(f for f in fits if all(fury[i] is None or f[1+i].fury==fury[i] for i in range(2)))
+        before=befores[k]
+        bids=[[None]*len(p.hand) for p in before.players]
+        bids[0][ours.card],bids[1][theirs.card]=ours.pillz,theirs.pillz
+        entry=self.recorder.round(self.session_id,self.mode,before,after,bids,
+                                  final=True,fury_known=fury)
+        if entry is not None:
+            self._final_recorded=self.session_id
+        return entry
+
+    def _end_match(self,result=None):
+        """Advisor: record the last round, then the result: as read, else
+        from the lives the last round ended on (the result screen's title
+        can sit under a contract popup, live 17 Dec 2026)."""
+        if self.recorder is None or self.state is None or self._finished:
+            return
+        self._finished=True
+        entry=self._record_final(result)
+        if result is None and entry is not None:
+            us,them=(side["life"] for side in entry["after"])
+            result="victory" if us>them else "defeat" if us<them else None
+        if result is not None:
+            self.recorder.finish(self.session_id,self.mode,result)
 
     def _next_match(self):
         """Advisor: the match is over; the next one gets its own match id."""
@@ -1887,10 +1968,14 @@ class VisionSession:
         norm=normalize(text)
         if "login" in norm or "playasguest" in norm:
             raise RecognitionError("Game requires sign-in; no login is automated")
-        if "playagain" in norm and ("victory" in norm or "defeat" in norm):
-            if self.recorder is not None and self.state is not None and not self._finished:
+        title=("victory" if "victory" in norm else "defeat" if "defeat" in norm else None)
+        if "playagain" in norm and (title is not None
+                                    or (self.advisor and not self.execute and "battlelog" in norm)):
+            if self.advisor:
+                self._end_match(title)
+            elif self.recorder is not None and self.state is not None and not self._finished:
                 self._finished=True
-                self.recorder.finish(self.session_id,self.mode,"victory" if "victory" in norm else "defeat")
+                self.recorder.finish(self.session_id,self.mode,title)
             if self.advisor and not self.execute:
                 # The Advisor never clicks: it keeps watching for the next
                 # match instead of ending the run (no requeue either way).
@@ -1933,6 +2018,7 @@ class VisionSession:
             if (self.advisor and not self.execute and self.state is not None
                     and board.state.round<self.state.round):
                 # A new match started without its result screen being read.
+                self._end_match()
                 self._next_match()
             if self.execute:
                 # Compare public state, not the ticking timer or animated pixels.
@@ -1954,8 +2040,13 @@ class VisionSession:
             if (self.recorder is not None and self.state is not None
                     and board.state.round==self.state.round+1
                     and not (board.state.round==4
-                             and getattr(self,"_round3_recorded",None)==self.session_id)):
-                self.recorder.round(self.session_id,self.mode,self.state,board.state,board.spent)
+                             and getattr(self,"_round3_recorded",None)==self.session_id)
+                    # Once: a frame that fails after this (see step) puts the
+                    # earlier board back, and the next frame reads this round
+                    # again (live 17 Dec 2026: one round written three times).
+                    and getattr(self,"_recorded",None)!=(self.session_id,self.state.round)):
+                if self.recorder.round(self.session_id,self.mode,self.state,board.state,board.spent) is not None:
+                    self._recorded=(self.session_id,self.state.round)
             self.state=board.state
             self.observed=board.observed_card
             if not self.execute:
