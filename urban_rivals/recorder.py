@@ -237,7 +237,19 @@ class MatchRecorder:
         if self._running[:2] == (match_id, before.round):
             before = _with_effects(before, self._running[2])
         fury = (None, None)
-        day_inferred, corrected = False, None
+        day_inferred, corrected, bid_inferred = False, None, None
+        if (ours_p is None) != (theirs_p is None) and before.day is not None:
+            # One bid unread (a small "xN" badge missed, live 17 Dec 2026): the
+            # only bid the engine replays the round with, when exactly one does.
+            side = 0 if ours_p is None else 1
+            fit = []
+            for bid in range(before.players[side].pillz + 1):
+                o, t = (Move(ours_i, bid), Move(theirs_i, theirs_p)) if side == 0 else (Move(ours_i, ours_p), Move(theirs_i, bid))
+                if fury_fits(before, o, t, after):
+                    fit.append(bid)
+            if len(fit) == 1:
+                bid_inferred = side
+                ours_p, theirs_p = (fit[0], theirs_p) if side == 0 else (ours_p, fit[0])
         if ours_p is not None and theirs_p is not None:
             if before.day is None:
                 try:
@@ -300,6 +312,9 @@ class MatchRecorder:
         if day_inferred:
             # Clock not read; the only one of Day/Night that fits the result.
             entry["day_inferred"] = True
+        if bid_inferred is not None:
+            # This side's bid was not read; the only one that fits the result.
+            entry["bid_inferred"] = bid_inferred
         if final:
             entry["final"] = True
         if single_read:

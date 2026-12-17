@@ -1205,6 +1205,22 @@ class BottomRoundTests(unittest.TestCase):
         burdock = reader.catalog.star_catalog.resolve("Burdock", 3, 7, 4)
         read = lambda: ["Stop Opp.Ability", "Opp.Bonus Stop Opp.Ability"]
         self.assertEqual(reader.catalog.star_catalog.by_ability(burdock, read).level, 3)
+        burdock4 = reader.catalog.star_catalog.resolve("Burdock", 4, 7, 4)
+        self.assertEqual(reader.catalog.star_catalog.by_ability(burdock4, read).level, 4)
+
+    def test_star_level_settled_by_the_ability_words(self):
+        # Live, 17 Dec 2026: Harrow Ld's levels 3 and 4 are both 8/1 with the
+        # same numbers in their text; its stars were never counted.
+        from urban_rivals.star_catalog import StarCatalog
+        catalog = StarCatalog()
+        harrow = catalog.resolve("Harrow Ld", None, 8, 1)
+        self.assertEqual(harrow.level, 4)
+        read = lambda: ["Damage Impose -2 Opp Power, Min 1"]
+        self.assertEqual(catalog.by_ability(harrow, read).level, 3)
+        both = lambda: ["Asymmetry: Damage Exchange -2 Opp Power, Min"]
+        self.assertEqual(catalog.by_ability(harrow, both).level, 4)
+        missed = lambda: ["Damage -2 Opp Power, Min 1"]
+        self.assertEqual(catalog.by_ability(harrow, missed).level, 4)
 
     def test_cards_changed_in_the_live_game(self):
         from urban_rivals.star_catalog import StarCatalog

@@ -191,17 +191,30 @@ class StarCatalog:
         The numbers in the text must be exactly the other level's and not
         this one's: words alone mislead when the first line is missed
         (Burdock's "After ...: Stop Opp. Bonus" read as "Opp. Bonus")."""
-        twins = [e for e in self._by_name[evo.norm_name]
-                 if (e.power, e.damage) == (evo.power, evo.damage) and e.ability_text != evo.ability_text]
+        same = [e for e in self._by_name[evo.norm_name]
+                if (e.power, e.damage) == (evo.power, evo.damage) and e.ability_text != evo.ability_text]
         numbers = lambda text: re.findall(r"\d", _normalize(text).replace("0pp", "opp"))
         own = numbers(evo.ability_text + evo.bonus_text)
-        twins = [e for e in twins if numbers(e.ability_text + e.bonus_text) != own]
-        if not twins:
+        twins = [e for e in same if numbers(e.ability_text + e.bonus_text) != own]
+        # Same numbers, other words (Harrow Ld, live 17 Dec 2026: level 3
+        # "Damage Impose", level 4 "Asymmetry: Damage Exchange", both 8/1, on
+        # a frame whose stars are not counted): the read must hold every word
+        # only the other level has and none only this one has. A missed first
+        # line then settles nothing (Burdock's levels differ by "After ...").
+        words = lambda text: set(re.findall(r"[a-z]{4,}", text.lower()))
+        own_words = words(evo.ability_text + " " + evo.bonus_text)
+        worded = [(e, words(e.ability_text + " " + e.bonus_text)) for e in same if e not in twins]
+        worded = [(e, w - own_words, own_words - w) for e, w in worded if w - own_words]
+        if not twins and not worded:
             return evo
         for text in read():
             fits = [e for e in twins if numbers(e.ability_text + e.bonus_text) == numbers(text)
                     and difflib.SequenceMatcher(None, _normalize(text), _normalize(e.ability_text + e.bonus_text),
                                                 autojunk=False).ratio() >= .8]
+            if len(fits) == 1:
+                return fits[0]
+            seen = words(text)
+            fits = [e for e, theirs, mine in worded if theirs <= seen and not mine & seen]
             if len(fits) == 1:
                 return fits[0]
         return evo

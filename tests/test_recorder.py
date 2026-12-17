@@ -82,7 +82,21 @@ class RecorderTests(unittest.TestCase):
             rec = MatchRecorder(Path(d) / "m.jsonl")
             self.assertIs(rec.round("m1", "vod", START, after, spent)["replays"], True)
             self.assertIs(rec.round("m2", "vod", START, misread, spent)["replays"], False)
-            self.assertIsNone(rec.round("m3", "vod", START, after, ((None,) * 4, (None, None, 1, None)))["replays"])
+            self.assertIsNone(rec.round("m3", "vod", START, after, ((None,) * 4, (None,) * 4))["replays"])
+
+    def test_one_unread_bid_inferred_when_only_one_replays(self):
+        # Live, 17 Dec 2026: the opponent's "x6" badge was not read.
+        after = resolve(START, Move(0, 3), Move(2, 5))
+        with tempfile.TemporaryDirectory() as d:
+            rec = MatchRecorder(Path(d) / "m.jsonl")
+            theirs = rec.round("m1", "vod", START, after, ((3, None, None, None), (None,) * 4))
+            ours = rec.round("m2", "vod", START, after, ((None,) * 4, (None, None, 5, None)))
+            read = rec.round("m3", "vod", START, after, ((3, None, None, None), (None, None, 5, None)))
+        self.assertEqual((theirs["pillz"], theirs["bid_inferred"], theirs["replays"]), ([3, 5], 1, True))
+        # Ours: 0 with Fury leaves the same pillz and still loses, so not ours.
+        self.assertEqual(ours["pillz"], [None, 5])
+        self.assertNotIn("bid_inferred", ours)
+        self.assertNotIn("bid_inferred", read)
 
     def test_confusable_digit_corrected_when_one_swap_replays(self):
         # A starting "12" read "17" (seen on video): only 7->2 replays the round.
