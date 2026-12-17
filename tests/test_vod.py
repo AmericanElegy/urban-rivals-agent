@@ -1217,6 +1217,8 @@ class BottomRoundTests(unittest.TestCase):
         self.assertEqual(harrow.level, 4)
         read = lambda: ["Damage Impose -2 Opp Power, Min 1"]
         self.assertEqual(catalog.by_ability(harrow, read).level, 3)
+        joined = lambda: ["-20ppPower,Min", "DamageImpose -20ppPower,Min"]     # as OCR read it
+        self.assertEqual(catalog.by_ability(harrow, joined).level, 3)
         both = lambda: ["Asymmetry: Damage Exchange -2 Opp Power, Min"]
         self.assertEqual(catalog.by_ability(harrow, both).level, 4)
         missed = lambda: ["Damage -2 Opp Power, Min 1"]

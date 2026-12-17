@@ -213,8 +213,11 @@ class StarCatalog:
                                                 autojunk=False).ratio() >= .8]
             if len(fits) == 1:
                 return fits[0]
-            seen = words(text)
-            fits = [e for e, theirs, mine in worded if theirs <= seen and not mine & seen]
+            # OCR often runs words together ("DamageImpose"): look for each
+            # word inside the read letters.
+            seen = re.sub(r"[^a-z]", "", text.lower())
+            fits = [e for e, theirs, mine in worded
+                    if all(w in seen for w in theirs) and not any(w in seen for w in mine)]
             if len(fits) == 1:
                 return fits[0]
         return evo
