@@ -1842,6 +1842,24 @@ class VisionSession:
         return True
 
     def step(self,image):
+        if self.execute or not self.advisor:
+            return self._step(image)
+        # Watching: one frame that reads as an impossible board must not end
+        # the session, which would forget the match so far (live 16 Dec 2026,
+        # "Used cards must match the round number" mid-match). Skip the frame.
+        kept=(self.state,getattr(self,"observed",None))
+        try:
+            return self._step(image)
+        except RecognitionError:
+            raise
+        except ValueError as error:
+            self.state,self.observed=kept
+            res={"status":f"Advisor: frame not readable ({error}); waiting","action":None}
+            if getattr(self,"_last_recommendation",None) is not None:
+                res["recommendation"]=self._last_recommendation
+            return res
+
+    def _step(self,image):
         # Avoid a full-screen detector pass before a complete round-board read.
         # Menus, results, login screens and stake panels retain full-screen OCR.
         round_scene=(self.phase=="board" and hasattr(self.reader,"round_scene")

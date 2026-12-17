@@ -56,5 +56,20 @@ class BetPlacedTests(unittest.TestCase):
         self.assertEqual(self.advised, [7, 5])
 
 
+    def test_an_impossible_board_skips_the_frame_not_the_session(self):
+        # Live, 16 Dec 2026: a ValueError mid-match ended the session.
+        def recommend(state, **_):
+            if state.players[0].life == 10:
+                raise ValueError("Leader cannot observe an opponent lead card")
+            self.advised.append(state.players[0].pillz)
+            return SimpleNamespace(reason="ok", to_dict=lambda: {"pillz": state.players[0].pillz})
+        with mock.patch.object(vision, "recommend_move", recommend):
+            first, bad, after = self.run_boards(board(7), board(7, life=10), board(7))
+        self.assertIn("not readable", bad["status"])
+        self.assertEqual(bad["recommendation"], first["recommendation"])
+        self.assertEqual(self.session.state.players[0].life, 11)       # the bad board is not kept
+        self.assertEqual(self.advised, [7, 7])
+
+
 if __name__ == "__main__":
     unittest.main()
