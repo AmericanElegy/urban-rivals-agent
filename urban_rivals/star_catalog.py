@@ -24,6 +24,8 @@ from .card_text import annotate
 LIVE_CHANGES = {
     ("Dark Kalaa", 2): {"ability": "Defeat: Regen 1, Max 12"},                    # video, 12/25
     ("Dunkelstern", 3): {"damage": 4, "ability": "Repris.: Toxin 1, Min 3"},      # live, 10 Dec 2026
+    ("Dark Estalt", 2): {"power": 7, "damage": 2},                                # iClintz, 21 Dec 2026
+    ("Dark Estalt", 3): {"power": 7, "damage": 4},                                # live, 21 Dec 2026
 }
 
 

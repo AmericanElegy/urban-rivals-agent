@@ -35,6 +35,20 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(json.loads(lines[-1])["result"], "victory")
 
+    def test_an_unread_bid_of_a_rebuilt_final_round_is_never_inferred(self):
+        # The engine's own `after` would name the bid it was built with; the
+        # bid the readings left open must stay unknown (live, 21 Dec 2026).
+        after = resolve(START, Move(0, 3), Move(2, 1))
+        spent = ((3, None, None, None), (None, None, None, None))
+        with tempfile.TemporaryDirectory() as d:
+            entry = MatchRecorder(Path(d) / "m.jsonl").round(
+                "m1", "efc", START, after, spent, final=True, fury_known=(False, False), unread=(1,))
+        self.assertEqual((entry["pillz"], entry["fury"]), ([3, None], [False, False]))
+        self.assertEqual([p["pillz"] for p in entry["after"]], [after.players[0].pillz, None])
+        self.assertEqual([p["life"] for p in entry["after"]], [p.life for p in after.players])
+        self.assertNotIn("bid_inferred", entry)
+        self.assertTrue(entry["final"])
+
     def test_running_poison_is_kept_in_the_row(self):
         # The board never shows a running Poison; the row must keep it so the
         # next round can be replayed.

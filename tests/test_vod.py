@@ -1232,6 +1232,9 @@ class BottomRoundTests(unittest.TestCase):
         self.assertEqual(catalog.resolve("Dunkelstern", 3).damage, 4)
         # Matches recorded before the change keep the card they were played with.
         self.assertEqual(catalog.resolve("Dunkelstern", 3, 8, 3).card.ability[0].minimum, 1)
+        self.assertEqual((catalog.resolve("Dark Estalt", 3).power, catalog.resolve("Dark Estalt", 3).damage), (7, 4))
+        self.assertEqual(catalog.resolve("Dark Estalt", 2).damage, 2)
+        self.assertEqual(catalog.resolve("Dark Estalt", 3, 6, 5).damage, 5)
 
     def test_card_text_must_match_by_its_own_ability(self):
         from urban_rivals.star_catalog import StarCatalog

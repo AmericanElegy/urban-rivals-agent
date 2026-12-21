@@ -51,6 +51,7 @@ class FinalRoundTests(unittest.TestCase):
         self.assertEqual((before, after), (self.board, self.end))
         self.assertEqual((spent[0][2], spent[1][1]), (0, 1))
         self.assertTrue(marks["final"])
+        self.assertEqual(marks["unread"], ())
         us, them = (p.life for p in self.end.players)
         self.assertEqual(s.recorder.results, ["victory" if us > them else "defeat"])
 
@@ -81,6 +82,78 @@ class FinalRoundTests(unittest.TestCase):
         s._finished = False
         s._end_match()
         self.assertEqual(len(s.recorder.rounds), 1)
+
+
+    def test_last_round_recorded_from_the_result_screen_lives(self):
+        # Live, 21 Dec 2026: no HUD after the clash, only the result screen's
+        # lives; bids that several fits leave open are stored unread.
+        lives = tuple(p.life for p in self.end.players)
+        s = self.session()
+        s._end_match(None, lives)
+        self.assertEqual(len(s.recorder.rounds), 1)
+        before, after, spent, marks = s.recorder.rounds[0]
+        self.assertEqual(before, self.board)
+        self.assertEqual(tuple(p.life for p in after.players), lives)
+        self.assertEqual(s.recorder.results, ["victory" if lives[0] > lives[1] else "defeat"])
+        self.assertTrue(marks["final"])
+        for side, card in ((0, 2), (1, 1)):
+            others = [k for k in range(4) if k != card]
+            self.assertTrue(all(spent[side][k] is None for k in others))
+            self.assertEqual(spent[side][card] is None, side in marks["unread"])
+        self.assertTrue(marks["unread"])
+
+    def test_the_hud_settles_bids_the_result_screen_leaves_open(self):
+        lives = tuple(p.life for p in self.end.players)
+        s = self.session(hud(self.end))
+        s._end_match(None, lives)
+        before, after, spent, marks = s.recorder.rounds[0]
+        self.assertEqual((spent[0][2], spent[1][1], marks["unread"]), (0, 1, ()))
+
+    def test_result_screen_lives_that_disagree_with_the_hud_record_nothing(self):
+        us, them = (p.life for p in self.end.players)
+        s = self.session(hud(self.end))
+        s._end_match(None, (us + 1, them))
+        self.assertEqual(s.recorder.rounds, [])
+
+    def test_the_result_comes_from_the_lives_when_the_round_cannot_be_rebuilt(self):
+        s = self.session()
+        s._end_match(None, (3, 9))        # no last round gives these
+        self.assertEqual((s.recorder.rounds, s.recorder.results), ([], ["defeat"]))
+
+
+class ResultScreenLivesTests(unittest.TestCase):
+    """Ours on the top row; the text reader reads the gold winner's number,
+    the digit reader the white loser's (live, 21 Dec 2026: 15 and 2)."""
+
+    def reader(self, text, digits):
+        from urban_rivals.vision import CanvasReader, RecognitionError
+
+        class Stub(CanvasReader):
+            def __init__(self):
+                pass
+
+            def text(self, image, box, minimum=.85):
+                return text[box]
+
+            def number(self, image, box, kind="number"):
+                if digits[box] is None:
+                    raise RecognitionError("unreadable")
+                return digits[box]
+        return Stub()
+
+    def test_each_life_read_by_whichever_reader_sees_it(self):
+        from urban_rivals.vision import CanvasReader
+        top, bottom = CanvasReader.RESULT_LIVES
+        r = self.reader({top: "15", bottom: ""}, {top: None, bottom: 2})
+        self.assertEqual(r.result_lives(None), (15, 2))
+
+    def test_readers_that_disagree_give_nothing(self):
+        from urban_rivals.vision import CanvasReader
+        top, bottom = CanvasReader.RESULT_LIVES
+        r = self.reader({top: "15", bottom: "GG"}, {top: 1, bottom: 2})
+        self.assertIsNone(r.result_lives(None))
+        r = self.reader({top: "15", bottom: "GG"}, {top: None, bottom: None})
+        self.assertIsNone(r.result_lives(None))
 
 
 class FinalRoundAfterTheirLeadTests(unittest.TestCase):

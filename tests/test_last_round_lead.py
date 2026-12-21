@@ -82,6 +82,30 @@ class LastRoundLeadTests(unittest.TestCase):
         s._note_round3_hud(None)
         self.assertIsNone(s._last_round_lead(None))
 
+    def reveal(self, s, raised):
+        # The round-3 reveal: both cards raised, lives still the board's.
+        p0, p1 = ROUND3.players
+        s.reader.hud, s.reader.raised = dict(self.free, our_life=p0.life, opponent_life=p1.life), raised
+        s._note_round3_hud(None)
+        s.reader.hud, s.reader.raised = self.free, ""
+        s._note_round3_hud(None)
+
+    def test_their_round_3_card_raised_on_the_reveal_settles_the_board(self):
+        # Live, 21 Dec 2026: Cesare raised on the reveal; the HUD alone fitted two boards.
+        s = self.session(self.free)
+        s.observed = None
+        self.reveal(s, "GOLF")
+        result = s._last_round_lead(None)
+        self.assertIsNotNone(result)
+        self.assertEqual(len(s._lead_boards[1]), 1)
+        self.assertEqual(OURS[result["recommendation"]["card_index"]].name, "Charlie")
+
+    def test_a_reveal_naming_a_card_already_played_settles_nothing(self):
+        s = self.session(self.free)
+        s.observed = None
+        self.reveal(s, "ECHO")
+        self.assertIsNone(s._last_round_lead(None))
+
     def test_only_after_a_round_3_board(self):
         s = self.session(self.free)
         s.state = None

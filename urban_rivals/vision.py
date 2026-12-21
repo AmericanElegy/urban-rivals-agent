@@ -527,6 +527,30 @@ class CanvasReader:
                 return wider
         return seconds
 
+    # The result screen's final lives, at the right of each player's row: ours
+    # on the top row whether we won or lost (the gold frame marks the winner).
+    RESULT_LIVES=((.85,.33,.93,.45),(.85,.62,.93,.75))
+
+    def result_lives(self,image):
+        """(our life, their life) as the result screen prints them, or None.
+        The text reader misses a lone white digit (the loser's) and the digit
+        reader the winner's gold number, so a life counts when one of them
+        reads it and the other reads nothing else (live, 21 Dec 2026)."""
+        lives=[]
+        for box in self.RESULT_LIVES:
+            seen=set()
+            text=self.text(image,box,.3).strip()
+            if re.fullmatch(r"\d{1,2}",text):
+                seen.add(int(text))
+            try:
+                seen.add(self.number(image,box))
+            except RecognitionError:
+                pass
+            if len(seen)!=1:
+                return None
+            lives.append(seen.pop())
+        return tuple(lives)
+
     def read_resources(self,image):
         if getattr(self,"_icons_hud",False):
             # This window has the Dec 2026 HUD: the reference boxes miss it
@@ -1677,6 +1701,21 @@ class VisionSession:
         final[1].add((hud["our_life"],hud["opponent_life"],hud["our_pillz"],hud["opponent_pillz"]))
         if state.round!=3:
             return
+        if ((hud["our_life"],hud["opponent_life"])==tuple(p.life for p in state.players)
+                and hasattr(self.reader,"text")):
+            # The round-3 reveal raises both cards played, theirs at the top
+            # with its title above the others' (live, 21 Dec 2026: Cesare),
+            # before any damage; a later reveal shows other lives.
+            raised=normalize(self.reader.text(image,(.1,.065,.97,.125),.5))
+            theirs=state.players[1]
+            named={i for i in range(len(theirs.hand)) if i not in theirs.used
+                   and normalize(theirs.hand[i].name) in raised}
+            if len(named)==1:
+                got=getattr(self,"_round3_raised",None)
+                if got is None or got[0]!=state:
+                    got=(state,set())
+                    self._round3_raised=got
+                got[1].update(named)
         seen=getattr(self,"_round3_huds",None)
         if seen is None or seen[0]!=state:
             seen=(state,set())
@@ -1715,7 +1754,13 @@ class VisionSession:
         free={r[3] for r in (seen[1] if seen and seen[0]==state else ())
               if r[:3]==(hud["our_life"],hud["opponent_life"],hud["opponent_pillz"]) and r[3]>=hud["our_pillz"]}
         our_pillz=free.pop() if len(free)==1 else None
-        key=(state,tuple(sorted(hud.items())),title,raised,our_pillz)
+        # Their round-3 card: read on the board when they led, else as raised
+        # on the reveal (see _note_round3_hud), when only one was.
+        observed=getattr(self,"observed",None) if state.leader==1 else None
+        revealed=getattr(self,"_round3_raised",None)
+        if observed is None and revealed is not None and revealed[0]==state and len(revealed[1])==1:
+            observed=next(iter(revealed[1]))
+        key=(state,tuple(sorted(hud.items())),title,raised,our_pillz,observed)
         cache=getattr(self,"_lead_cache",None)
         if cache is not None and cache[0]==key:
             return cache[1]
@@ -1731,8 +1776,6 @@ class VisionSession:
                 return None
             if title and normalize(ours.hand[last[0]].name) not in title:
                 continue
-            # They led round 3: their card was read on that board.
-            observed=getattr(self,"observed",None) if state.leader==1 else None
             for b in [i for i in range(len(theirs.hand)) if i not in theirs.used
                       and (observed is None or i==observed)]:
                 for f0 in (False,True):
@@ -1796,29 +1839,33 @@ class VisionSession:
                                filled=True,fury_known=fury) is not None:
             self._round3_recorded=self.session_id
 
-    def _record_final(self,result=None):
+    def _record_final(self,result=None,lives=None):
         """Advisor: the match's last round, which no board follows. Rebuilt
         from the last board read (or the round-4 board worked out on the
-        stake panel, when only one was) and the HUD readings after it: kept
-        only when exactly one choice of cards and bids gives a reading's
-        lives and pillz in the engine and ends the match. A reading whose
-        lives are the board's own is skipped: the clash screen shows the
-        bids taken off the pillz before any damage (live, 17 Dec 2026).
-        result, when read, must agree. Returns the recorded row or None."""
+        stake panel, when only one was) and what was read after it: HUD
+        readings (lives and pillz) and the result screen's lives. Kept only
+        when exactly one pair of cards, and one pair of lives, fits a reading
+        in the engine and ends the match; a side's bid that several fits
+        leave open is stored unread (live, 21 Dec 2026: their 0, 1 or 2
+        pillz all gave 15/2). A HUD reading whose lives are the board's own
+        is skipped: the clash screen shows the bids taken off the pillz
+        before any damage (live, 17 Dec 2026). result, when read, must
+        agree. Returns the recorded row or None."""
         state=self.state
         if (self.recorder is None or state is None
                 or getattr(self,"_final_recorded",None)==self.session_id):
             return None
         seen=getattr(self,"_final_huds",None)
-        if not seen or seen[0]!=state:
+        huds=seen[1] if seen and seen[0]==state else set()
+        if not huds and lives is None:
             return None
         befores=[state]
         lead=getattr(self,"_lead_boards",None)
         if state.round==3 and lead is not None and lead[0]==state and len(lead[1])==1:
             befores.append(lead[1][0])
-        fits=[]
+        fits,by_lives=[],[]
         for k,before in enumerate(befores):
-            lives=tuple(p.life for p in before.players)
+            start=tuple(p.life for p in before.players)
             options=[[Move(c,n,f) for c in range(len(p.hand)) if c not in p.used
                       for f in (False,True) for n in range(p.pillz-3*f+1)] for p in before.players]
             ends={}
@@ -1835,35 +1882,48 @@ class VisionSession:
                         continue
                     key=(us,them,after.players[0].pillz,after.players[1].pillz)
                     ends.setdefault(key,[]).append((k,o,t,after))
-            for hud in seen[1]:
-                if hud[:2]!=lives:
+            for hud in huds:
+                if hud[:2]!=start:
                     fits.extend(ends.get(hud,()))
-        if (len({(k,o.card,o.pillz,t.card,t.pillz) for k,o,t,_ in fits})!=1
+            if lives is not None:
+                by_lives.extend(f for key,found in ends.items() if key[:2]==tuple(lives) for f in found)
+        if lives is not None:
+            # The HUD's pillz settle bids the lives alone leave open; the
+            # printed lives then only have to agree.
+            fits=([f for f in fits if tuple(p.life for p in f[3].players)==tuple(lives)]
+                  if fits else by_lives)
+        if (len({(k,o.card,t.card) for k,o,t,_ in fits})!=1
                 or len({tuple(p.life for p in a.players) for *_,a in fits})!=1):
             return None
+        unread=tuple(i for i in range(2) if len({f[1+i].pillz for f in fits})!=1)
         fury=tuple(fits[0][1+i].fury if all(f[1+i].fury==fits[0][1+i].fury for f in fits) else None
                    for i in range(2))
         k,ours,theirs,after=next(f for f in fits if all(fury[i] is None or f[1+i].fury==fury[i] for i in range(2)))
         before=befores[k]
         bids=[[None]*len(p.hand) for p in before.players]
-        bids[0][ours.card],bids[1][theirs.card]=ours.pillz,theirs.pillz
+        bids[0][ours.card]=None if 0 in unread else ours.pillz
+        bids[1][theirs.card]=None if 1 in unread else theirs.pillz
         entry=self.recorder.round(self.session_id,self.mode,before,after,bids,
-                                  final=True,fury_known=fury)
+                                  final=True,fury_known=fury,unread=unread)
         if entry is not None:
             self._final_recorded=self.session_id
         return entry
 
-    def _end_match(self,result=None):
+    def _end_match(self,result=None,lives=None):
         """Advisor: record the last round, then the result: as read, else
-        from the lives the last round ended on (the result screen's title
-        can sit under a contract popup, live 17 Dec 2026)."""
+        from the lives the match ended on, as the last round left them or
+        the result screen prints them (the result screen's title can sit
+        under a contract popup, live 17 Dec 2026)."""
         if self.recorder is None or self.state is None or self._finished:
             return
         self._finished=True
-        entry=self._record_final(result)
-        if result is None and entry is not None:
-            us,them=(side["life"] for side in entry["after"])
-            result="victory" if us>them else "defeat" if us<them else None
+        entry=self._record_final(result,lives)
+        if result is None:
+            if entry is not None:
+                lives=tuple(side["life"] for side in entry["after"])
+            if lives is not None:
+                us,them=lives
+                result="victory" if us>them else "defeat" if us<them else None
         if result is not None:
             self.recorder.finish(self.session_id,self.mode,result)
 
@@ -1972,7 +2032,13 @@ class VisionSession:
         if "playagain" in norm and (title is not None
                                     or (self.advisor and not self.execute and "battlelog" in norm)):
             if self.advisor:
-                self._end_match(title)
+                lives=None
+                if self.state is not None and not self._finished and hasattr(self.reader,"result_lives"):
+                    try:
+                        lives=self.reader.result_lives(image)
+                    except (RecognitionError,ValueError):
+                        lives=None
+                self._end_match(title,lives)
             elif self.recorder is not None and self.state is not None and not self._finished:
                 self._finished=True
                 self.recorder.finish(self.session_id,self.mode,title)

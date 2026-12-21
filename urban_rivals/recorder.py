@@ -217,7 +217,7 @@ class MatchRecorder:
 
     def round(self, match_id: str, mode: str, before: State, after: State, spent,
               final: bool = False, filled: bool = False, fury_known=None,
-              single_read: bool = False, pillz_seen=None) -> dict | None:
+              single_read: bool = False, pillz_seen=None, unread=()) -> dict | None:
         """Record the round that turned `before` into `after` (one card each).
 
         final: the match's last round, reconstructed by the engine (no board
@@ -228,7 +228,10 @@ class MatchRecorder:
         single_read: `after` was read only once; written only if the engine
         reproduces it, and marked.
         pillz_seen: given when `after` may have been read once our next bet
-        had left our pillz: our pillz as read during the clash (restore_bet)."""
+        had left our pillz: our pillz as read during the clash (restore_bet).
+        unread: for a rebuilt final round, the sides whose bid no reading
+        settles; their bid and after-pillz are stored as unknown, never
+        inferred from the engine's own `after`."""
         new = [set(after.players[i].used) - set(before.players[i].used) for i in range(2)]
         if any(len(s) != 1 for s in new):
             return None
@@ -238,7 +241,7 @@ class MatchRecorder:
             before = _with_effects(before, self._running[2])
         fury = (None, None)
         day_inferred, corrected, bid_inferred = False, None, None
-        if (ours_p is None) != (theirs_p is None) and before.day is not None:
+        if (ours_p is None) != (theirs_p is None) and before.day is not None and not unread:
             # One bid unread (a small "xN" badge missed, live 17 Dec 2026): the
             # only bid the engine replays the round with, when exactly one does.
             side = 0 if ours_p is None else 1
@@ -284,10 +287,10 @@ class MatchRecorder:
                     after = _with_effects(after, running)
                     self._running = (match_id, before.round + 1, running)
             fury = infer_fury(before, Move(ours_i, ours_p), Move(theirs_i, theirs_p), after)
-            if fury_known is not None:
-                fury = tuple(fury_known)
         else:
             replays = None
+        if fury_known is not None:
+            fury = tuple(fury_known)
         if single_read and (replays is not True or corrected is not None):
             return None
         won = after.players[0].last_won
@@ -303,7 +306,7 @@ class MatchRecorder:
         }
         if fury_known is not None:
             for i in range(2):
-                if fury_known[i] is None:
+                if fury_known[i] is None or i in unread:
                     entry["after"][i]["pillz"] = None
         if corrected is not None:
             # One read value changed (a 1/7, 2/7, 3/8 digit swap or a bet added
