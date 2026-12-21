@@ -533,15 +533,26 @@ class CanvasReader:
 
     def result_lives(self,image):
         """(our life, their life) as the result screen prints them, or None.
-        The text reader misses a lone white digit (the loser's) and the digit
-        reader the winner's gold number, so a life counts when one of them
-        reads it and the other reads nothing else (live, 21 Dec 2026)."""
+        Each number is read three times larger (at its own size a lone "0"
+        was missed or read "1", live 21 Dec 2026) and must be the row's only
+        1-2 digit word there; the digit reader, which reads the loser's white
+        number, must not disagree."""
+        import numpy as np
+        from PIL import ImageOps
         lives=[]
         for box in self.RESULT_LIVES:
             seen=set()
-            text=self.text(image,box,.3).strip()
-            if re.fullmatch(r"\d{1,2}",text):
-                seen.add(int(text))
+            detect=getattr(self.ocr,"detect",None)
+            if detect is not None and hasattr(image,"crop"):
+                w,h=image.size
+                crop=image.crop((int(box[0]*w),int(box[1]*h),int(box[2]*w),int(box[3]*h))).convert("RGB")
+                crop=ImageOps.expand(crop.resize((crop.width*3,crop.height*3)),border=20,fill="black")
+                found,_=detect(np.array(crop)[:,:,::-1].copy(),False)
+                words=[str(t).strip() for _,t,c in (found or []) if float(c)>=.9]
+                digits=[t for t in words if re.fullmatch(r"\d{1,2}",t)]
+                if len(digits)>1:
+                    return None
+                seen.update(int(t) for t in digits)
             try:
                 seen.add(self.number(image,box))
             except RecognitionError:

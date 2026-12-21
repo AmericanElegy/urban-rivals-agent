@@ -122,38 +122,45 @@ class FinalRoundTests(unittest.TestCase):
 
 
 class ResultScreenLivesTests(unittest.TestCase):
-    """Ours on the top row; the text reader reads the gold winner's number,
-    the digit reader the white loser's (live, 21 Dec 2026: 15 and 2)."""
+    """Ours on the top row, each number read three times larger; the digit
+    reader (the loser's white number) must not disagree (live, 21 Dec 2026:
+    15 and 2, then 0 and 7)."""
 
-    def reader(self, text, digits):
+    def reader(self, words, digits):
+        from PIL import Image
         from urban_rivals.vision import CanvasReader, RecognitionError
+        rows = iter(words)
+
+        class OCR:
+            def detect(self, array, detail):
+                return [(None, w, .99) for w in next(rows)], None
 
         class Stub(CanvasReader):
             def __init__(self):
-                pass
-
-            def text(self, image, box, minimum=.85):
-                return text[box]
+                self.ocr = OCR()
 
             def number(self, image, box, kind="number"):
-                if digits[box] is None:
+                d = digits[CanvasReader.RESULT_LIVES.index(box)]
+                if d is None:
                     raise RecognitionError("unreadable")
-                return digits[box]
-        return Stub()
+                return d
+        return Stub(), Image.new("RGB", (1318, 744))
 
-    def test_each_life_read_by_whichever_reader_sees_it(self):
-        from urban_rivals.vision import CanvasReader
-        top, bottom = CanvasReader.RESULT_LIVES
-        r = self.reader({top: "15", bottom: ""}, {top: None, bottom: 2})
-        self.assertEqual(r.result_lives(None), (15, 2))
+    def test_each_life_read_larger_with_the_gg_button_beside_it(self):
+        r, image = self.reader([["15"], ["2", "GG"]], [None, 2])
+        self.assertEqual(r.result_lives(image), (15, 2))
 
-    def test_readers_that_disagree_give_nothing(self):
-        from urban_rivals.vision import CanvasReader
-        top, bottom = CanvasReader.RESULT_LIVES
-        r = self.reader({top: "15", bottom: "GG"}, {top: 1, bottom: 2})
-        self.assertIsNone(r.result_lives(None))
-        r = self.reader({top: "15", bottom: "GG"}, {top: None, bottom: None})
-        self.assertIsNone(r.result_lives(None))
+    def test_a_lone_digit_the_digit_reader_also_reads(self):
+        r, image = self.reader([["0"], ["7"]], [0, None])
+        self.assertEqual(r.result_lives(image), (0, 7))
+
+    def test_readers_that_disagree_or_read_nothing_give_nothing(self):
+        r, image = self.reader([["0"], ["7"]], [1, None])
+        self.assertIsNone(r.result_lives(image))
+        r, image = self.reader([[], ["7"]], [None, None])
+        self.assertIsNone(r.result_lives(image))
+        r, image = self.reader([["12", "3"], ["7"]], [None, None])
+        self.assertIsNone(r.result_lives(image))
 
 
 class FinalRoundAfterTheirLeadTests(unittest.TestCase):
