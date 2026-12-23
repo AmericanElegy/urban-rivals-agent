@@ -98,9 +98,8 @@ class Effect:
         if type(self.divisor) is not int or self.divisor < 1:
             raise ValueError("Invalid effect divisor")
         if self.stat=="recover_pillz" and (self.amount<1 or self.opponent
-                or (self.condition not in OUTCOME_CONDITIONS and not self.both)
                 or self.multiplier!="none"):
-            raise ValueError("Pillz recovery requires an own defeat-based fraction")
+            raise ValueError("Pillz recovery requires an own fraction")
         if self.stat!="recover_pillz" and self.divisor!=1:
             raise ValueError("Only Pillz recovery uses a divisor")
         if self.stat.startswith(("protect_", "exchange_", "cancel_", "copy_", "impose_")) and (
@@ -334,9 +333,11 @@ def _parse_body(text, condition, multiplier, threshold, chained=False):
                 raise ValueError("Combined Pillz recovery conditions are not supported")
             return (Effect("recover_pillz",int(match[1]),minimum=1,
                            divisor=int(match[3]),both=True),)
-        # A pre-round prefix (e.g. Unison) becomes an extra gate later.
+        # A pre-round prefix (e.g. Unison) becomes an extra gate later. Without
+        # "Defeat:" it pays on a win like any other effect: Porcusite and
+        # Kyrioz Ld recovered on all five recorded wins, on no loss.
         return (Effect("recover_pillz",int(match[1]),minimum=1,
-                       condition=condition if condition in OUTCOME_CONDITIONS else "defeat",
+                       condition=condition if condition in OUTCOME_CONDITIONS else "always",
                        divisor=int(match[3])),)
     match = re.fullmatch(r"(Players\s+)?(Poison|Toxin|Corrosion|Combust|Mindwipe|Consume)\s+(\d+),?\s*Min\s*(\d+)", text, re.I)
     if match:
@@ -662,7 +663,9 @@ def clash(state: State, first: Move, second: Move) -> Clash:
     def context(side):
         p = state.players[side]
         c = cards[side]
-        unison = all(x.clan == c.clan for x in p.hand)
+        # An Oculus that joined the hand's clan counts: 23 recorded rounds with
+        # one only fit this way (found live, 23 Dec 2026: Pinscherite).
+        unison = len(set(hand_clans[side])) == 1
         opp_hand = state.players[1-side].hand
         last = p.hand[p.used[-1]].clan if p.used else None
         conditions = {"always": True, "courage": side == state.leader,

@@ -26,6 +26,7 @@ LIVE_CHANGES = {
     ("Dunkelstern", 3): {"damage": 4, "ability": "Repris.: Toxin 1, Min 3"},      # live, 10 Dec 2026
     ("Dark Estalt", 2): {"power": 7, "damage": 2},                                # iClintz, 21 Dec 2026
     ("Dark Estalt", 3): {"power": 7, "damage": 4},                                # live, 21 Dec 2026
+    ("Scylla Cr", 2): {"ability": "Equalizer: -1 Opp Damage, Min 3"},             # live, 23 Dec 2026 (was Min 2)
 }
 
 

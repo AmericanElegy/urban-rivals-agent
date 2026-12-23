@@ -322,7 +322,7 @@ class WorldFrameTests(unittest.TestCase):
         ours, theirs = board.state.players
         self.assertEqual((board.state.round, board.state.leader), (4, 1))
         self.assertEqual((ours.life, ours.pillz, theirs.life, theirs.pillz), (15, 2, 9, 9))
-        self.assertEqual((ours.used, theirs.used), ((0, 2, 3), (0, 1, 2)))
+        self.assertEqual((ours.used, theirs.used), ((0, 3, 2), (0, 2, 1)))     # last played comes last
 
     def test_stake_panel_and_result_screens(self):
         self.assertTrue(self.reader.stake_open(self.image("vod_stake_panel.png")))
@@ -1235,6 +1235,7 @@ class BottomRoundTests(unittest.TestCase):
         self.assertEqual((catalog.resolve("Dark Estalt", 3).power, catalog.resolve("Dark Estalt", 3).damage), (7, 4))
         self.assertEqual(catalog.resolve("Dark Estalt", 2).damage, 2)
         self.assertEqual(catalog.resolve("Dark Estalt", 3, 6, 5).damage, 5)
+        self.assertEqual(catalog.resolve("Scylla Cr", 2).card.ability[0].minimum, 3)
 
     def test_card_text_must_match_by_its_own_ability(self):
         from urban_rivals.star_catalog import StarCatalog
@@ -1281,12 +1282,12 @@ class BottomRoundTests(unittest.TestCase):
             replace(hands.players[1], used=(1, 2), life=10, pillz=4)))
         reader.initial_hand = tuple(p.hand for p in hands.players)
         board = reader.board(image, previous, None, allow_mid_match=True)
-        self.assertEqual([p.used for p in board.state.players], [(1, 2, 3), (1, 2, 3)])
+        self.assertEqual([p.used for p in board.state.players], [(2, 3, 1), (1, 2, 3)])   # in the order played
         self.assertEqual((board.state.round, board.state.leader), (4, 0))
         self.assertEqual((board.spent[0][1], board.spent[1][3]), (0, 4))
         # Later frames of the same turn keep what was worked out.
         again = reader.board(image, board.state, None, allow_mid_match=True)
-        self.assertEqual([p.used for p in again.state.players], [(1, 2, 3), (1, 2, 3)])
+        self.assertEqual([p.used for p in again.state.players], [(2, 3, 1), (1, 2, 3)])
 
     def test_advisor_reader_keeps_the_reference_layout(self):
         from PIL import Image

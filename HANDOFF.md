@@ -9,7 +9,7 @@ Read this first in a new chat. It lists where things stand, the rules, and what'
 - The user downloads videos themselves. Never run yt-dlp.
 - Show per-video tables before merging video data. Only real reads go in: rows that are rebuilt or inferred must be the only possible fit, and must be marked.
 - Before every commit, run both test suites (from the repo root):
-  - `python -m unittest discover -s tests`
+  - `python tests/run_parallel.py 10` (every test in ten parts, about 3 minutes; or `python -m unittest discover -s tests`)
   - `node --test browser-extension/policy.test.js browser-extension/popup.test.js browser-extension/worker.test.js`
 - Keep updates short and plain. Don't stop while there is known work left.
 - Target: the pipeline works by **2026-12-11**.
@@ -71,7 +71,8 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
   - **Dark Estalt** prints 7/2 at 2★ and 7/4 at 3★ in the live game; the saved official pages have 6/3 and 6/5. Added to `LIVE_CHANGES` (`star_catalog.py`), so the old numbers still resolve for older rows. The other seven cards of the deck matched iClintz at every level.
   - **Round 4 from the result screen.** The HUD after the clash was not always caught (one frame of the clash, then the result screen). The result screen prints both final lives, ours on the top row win or lose; `CanvasReader.result_lives` reads each three times larger (at its own size a lone "0" was missed or read "1") and the digit reader must not disagree. Checked on six result screens of 19 and 21 Dec. `_record_final` uses them when no HUD reading fits, and HUD pillz still settle bids when they do. A bid several fits leave open is stored unread (`unread` in `MatchRecorder.round`: its bid and after-pillz are `None`, never inferred from the engine's own after-state). The result also comes from these lives when the title is hidden and round 4 can't be rebuilt.
   - **Their round-3 card from the reveal.** When we lead round 3 and they lead round 4, two round-4 boards could fit the HUD (Cesare or Mikki left), and the raised title above the stake panel was not read (flames). The round-3 reveal raises their card with its title in the same band, before any damage: `_note_round3_hud` reads it on frames whose lives are still the round-3 board's, and `_last_round_lead` uses it when exactly one unplayed card is named. On the replay, rounds 3 and 4 of that match were then recorded.
-  - **Open:** in the 17:04 loss (K.O. in round 4, 0 to 7) the session took round 3 as ours to lead, but the bars under the bets show they led it (Corvine's bar yellow, Shawnia's blue), so we led round 4. Their raised Corvine was never seen on the round-3 board. With the lead wrong, two round-4 boards fitted and rounds 3-4 were not recorded, even on the replay. The "OPPONENT'S TURN" board shown after our round-4 stake is correctly refused ("Opponent's turn but we hold the initiative"). Frames: `local/advisor-frames/20261221-1705*` to `-170647`.
+  - **Solved (23 Dec):** in the 17:04 loss the lead was read the wrong way from round 2 on, because the mouse over a column lifts its cards and Mimmo was taken for their lead. Three fixes in `CanvasReader.board`: a lifted card is ignored when the bars under last round's bets show they led it (checked on every board of the round); a lead over the first column is also read without the end of the guild name; the round-4 "OPPONENT'S TURN" board is read while they choose, since no YOUR TURN board follows it. The match now records rounds 2-4 and its result.
+  - `Player.used` on live boards is now in the order played (it was left to right). "After:" abilities look at the last card played.
 - EFC rules, week 149 (iClintz news, 21 Dec 2026): 25 stars, no 1★ card, one 5★ at most, and the top level of several cards banned. Gorgorax 5★, Jautya 4★ and (most likely) Madrat 4★ are top levels banned; one level down is allowed. iClintz card pages show "EFC Max Evo Ban"; Madrat's shows a 2023 "EFC Ban" with no unban instead.
 - The Flag button/F8 did not reach the server on 2026-12-15 (no folder; a flag posted by hand saved fine). Cause not found yet.
 - **Deck check:** `Deck-Check.ps1 [-Deck "X-0DUS 4, ..."]` (`deck_check.py`, about 35 minutes): strength of a deck against recorded opponents, its weakest cards, and swaps tested by playing matches. Writes `local/deck-check.md`.
@@ -104,6 +105,14 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
 - Speed: round 2 about 0.7 s, round 3 under 0.1 s.
 - **Round 1: `urban_rivals/round_two.py`.** Solving round 1 takes 20-30 s on every core, so a network learns the solved round-2 boards. `local/round-two/run_generate.py <hours> <workers>` (wrapped in yield_to_play) makes the data from the frozen code in `local/round-two/code`; then `python -m urban_rivals.round_two train`. The planner uses `local/round_two_model.npz` as soon as it exists, so **train to another file (`--out`) and duel it first** (`UR_AGENT_ROUND_TWO` picks the file).
 - Run long jobs from a frozen copy of the code: a comparison was spoiled by editing `planner.py` while its workers were loading it.
+
+## Rules corrected (2026-12-23)
+- **Unison counts an Oculus that joined the hand's clan.** 23 recorded rounds only fit this way (found live: Pinscherite); 2 rounds fit only the old way.
+- **Plain "Recover X Pillz Out Of Y" pays on a win**, not on a defeat (five recorded wins with Porcusite and Kyrioz Ld paid, no loss did). "Defeat: Recover" is unchanged.
+- **Scylla Cr 2 stars** now has Min 3 live (`LIVE_CHANGES`); in the older videos it was Min 2, so 13 older rows no longer replay with today's card.
+- 253 of about 3,560 recorded rounds with both bids still don't replay. Changing one number on one card explains only Nephrades 3 (damage 4) and Chelonite 3 (+4 Life), both in older WMDSapphire videos; the rest looks like misreads.
+- iClintz's robots.txt blocks AI crawlers: don't check cards there in bulk.
+- `local/round-two` files made before 09:00 on 23 Dec (train-00001 to 00004, test-00000) used the old rules; the frozen code there has the new ones since.
 
 ## Next steps
 0. **New model, trained on realistic hands: finished 2026-12-13, tied, not live.** Over 3,993 fresh deals it scored 50.0% (+-1.0) against the live model; against human-style play it scored 76.6% and the live model 78.1% (+-1.4 each, 1,495 deals). `real-check` on the same 6,274 real moves was mixed: same card 51.9% vs 52.6% for the live model, average bid gap 1.80 vs 1.78, rounds won when its card was played 53.0% vs 52.3%. So realistic hands did not lift it either; don't repeat this run without changing the model or its inputs. Files in `local/realhands/` (`bigduel.log`, `real-check-live.json`, `real-check-new.json`).

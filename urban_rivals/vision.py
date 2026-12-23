@@ -1288,11 +1288,15 @@ class CanvasReader:
             for i,x in enumerate(self.CENTERS):
                 if i in used[1]:
                     continue
-                band=normalize(self.precise_text(image,(x-.07,.075,x+.085,.115),.7))
                 name=normalize(hands[1][i].name)
-                # A short name must match whole ("TOR", live 13 Dec 2026).
-                if (len(band)>=3 and band==name) or (len(band)>=4 and difflib.SequenceMatcher(None,band,name).ratio()>=.8):
-                    lifted.append(i)
+                # Over the first card the band also holds the end of a long guild
+                # name ("teurs CORVINE", live 21 Dec 2026): then without it.
+                for reach in (.07,.04) if i==0 else (.07,):
+                    band=normalize(self.precise_text(image,(x-reach,.075,x+.085,.115),.7))
+                    # A short name must match whole ("TOR", live 13 Dec 2026).
+                    if (len(band)>=3 and band==name) or (len(band)>=4 and difflib.SequenceMatcher(None,band,name).ratio()>=.8):
+                        lifted.append(i)
+                        break
         return lifted
 
     def board(self,image,previous=None,submitted=None,allow_mid_match=False):
@@ -1303,7 +1307,25 @@ class CanvasReader:
         else:
             banner=self.banner(image)
         if "yourturn" not in normalize(banner):
-            return None
+            # They lead round 4: "OPPONENT'S TURN" stands over the full board,
+            # and once they choose our stake panel opens at once (one card
+            # left), so no YOUR TURN board follows (live, 21 Dec 2026). When
+            # the lead is ours, the banner follows our own bet: no board.
+            shown=re.search(r"ROUND\s*4\s*[/|]\s*4",banner,re.I)
+            if not ("opponentsturn" in normalize(banner) and shown and allow_mid_match
+                    and previous is not None and previous.round==3
+                    and not getattr(self,"_opponent_to_lead",False)):
+                return None
+            self._last_banner=(id(image),"ROUND 4/4 YOUR TURN")
+            self._opponent_to_lead=True
+            try:
+                return CanvasReader.board(self,image,previous,submitted,allow_mid_match)
+            except RecognitionError as error:
+                if "we hold the initiative" in str(error):
+                    return None
+                raise
+            finally:
+                self._opponent_to_lead=False
         match=re.search(r"ROUND\s*(\d)\s*[/|]\s*4",banner,re.I)
         if not match and allow_mid_match:
             # Recordings: a card edge clips the word ("RO4/4 YOURTURN 01:00").
@@ -1479,6 +1501,12 @@ class CanvasReader:
             used=tuple(fixed)
         if any(len(row)!=round_no-1-pending[i] for i,row in enumerate(used)):
             raise RecognitionError("Played-card overlays disagree with round number")
+        # Keep them in the order they were played: "After:" abilities look at
+        # the last one. Two new ones on a side (read from mid-match): unknown.
+        kept=[[c for c in p.used if c in used[i]] for i,p in enumerate(previous.players)] if previous else [[],[]]
+        added=[[c for c in used[i] if c not in kept[i]] for i in range(2)]
+        ordered=(previous is None or getattr(self,"_ordered",True)) and all(len(a)<=1 for a in added)
+        used=tuple(tuple(kept[i]+added[i]) for i in range(2))
         last=(None,None)
         running=((),())
         leader=0
@@ -1487,6 +1515,21 @@ class CanvasReader:
         # opponent has chosen: they lead, and no lead card is shown yet.
         awaiting=getattr(self,"_opponent_to_lead",False)
         lifted=self.opponent_lead(image,hands,used,raised_titles)
+        # The bar under last round's bets says who went first. Right even
+        # when that round's board never showed their lead.
+        went_first=set()
+        before=(previous.players if previous and previous.round==round_no-1 else None)
+        latest=[set(used[side][round_no-2:]) if round_no>1 else set() for side in range(2)]
+        if self.GREY_PLAYED and ordered:
+            went_first={(side==0)==lead for side in range(2)
+                        for i in latest[side]&set(used[side]) if spent[side][i]>=0
+                        for lead in (self.printed_lead(image,self.CENTERS[i],side),) if lead is not None}
+        if lifted and went_first=={False}:
+            # They led last round, so this one is ours: the mouse over a column
+            # lifts its cards a little too (live, 21 Dec 2026: Mimmo taken for
+            # their lead, and every later round had the lead the wrong way; 23 Dec:
+            # Dark Vryer two seconds into round 3).
+            lifted=[]
         if len(lifted)>1:
             raise RecognitionError("Multiple opponent lead candidates")
         if lifted:
@@ -1495,14 +1538,11 @@ class CanvasReader:
             leader,observed=1,lifted[0]
         if awaiting:
             leader=1
-        if previous and previous.round==round_no-1 and self.GREY_PLAYED:
-            # The bar under last round's bets says who went first. Right even
-            # when that round's board never showed their lead.
-            first={(side==0)==lead for side in range(2)
-                   for i in set(used[side])-set(previous.players[side].used) if spent[side][i]>=0
-                   for lead in (self.printed_lead(image,self.CENTERS[i],side),) if lead is not None}
-            if len(first)==1 and previous.leader!=(0 if first=={True} else 1):
-                previous=replace(previous,leader=1-previous.leader)
+            left=[i for i in range(len(hands[1])) if i not in used[1]]
+            if round_no==4 and len(left)==1:
+                observed=left[0]          # nothing else they could lead
+        if before and len(went_first)==1 and previous.leader!=(0 if went_first=={True} else 1):
+            previous=replace(previous,leader=1-previous.leader)
         if previous:
             new=[set(used[i])-set(previous.players[i].used) for i in range(2)]
             if round_no==previous.round:
@@ -1522,7 +1562,9 @@ class CanvasReader:
                     # (live, 13 Dec 2026: 30 seconds of round 2 without advice).
                     seen=getattr(self,"_no_lead",(0,0))
                     self._no_lead=(round_no,seen[1]+1 if seen[0]==round_no else 1)
-                    if self._no_lead[1]>=3:
+                    # Unless the bars show we did lead last round: then their
+                    # card is up and only its name could not be read.
+                    if self._no_lead[1]>=3 and went_first!={True}:
                         previous=replace(previous,leader=1)
                 leader=1-previous.leader
                 if awaiting and leader!=1:
@@ -1597,7 +1639,7 @@ class CanvasReader:
                     if len(played)!=1:
                         raise RecognitionError("Last round's winning card is not identified yet")
                     our_index,op_index=next(iter(played))
-                    used=tuple(tuple(sorted(set(used[i])|{(our_index,op_index)[i]})) for i in range(2))
+                    used=tuple(used[i]+(() if (our_index,op_index)[i] in used[i] else ((our_index,op_index)[i],)) for i in range(2))
                     candidates=[a for o,t,_,_,a in found if (o,t)==(our_index,op_index)]
                 else:
                     our_index,op_index=(next(iter(s)) for s in new)
@@ -1645,6 +1687,7 @@ class CanvasReader:
         state=State(players,leader,round_no,day)
         self.initial_hand=hands
         self._no_lead=(0,0)
+        self._ordered=ordered
         # Opponent leads seen, by round, for the next round (see `pending`).
         if round_no==1 or getattr(self,"_leads_seen",None) is None:
             self._leads_seen={}
