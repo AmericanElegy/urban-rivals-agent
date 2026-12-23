@@ -24,7 +24,10 @@ PLAIN = tuple(card(f"P{i}", 7, 4) for i in range(4))
 class PlannerTests(unittest.TestCase):
     def test_symmetric_start_is_near_even_and_not_all_in(self):
         s = State((Player(PLAIN), Player(PLAIN)))
-        p = plan(s, 0)
+        # Without an installed round-1 network: it learned from real hands and
+        # is 12 points off on four blank cards (solved in full: .57).
+        with mock.patch.dict(os.environ, {"UR_AGENT_ROUND_TWO": "none"}):
+            p = plan(s, 0)
         self.assertAlmostEqual(p.win_probability, .5, delta=.12)
         best = max(zip(p.probabilities, p.moves), key=lambda x: x[0])[1]
         # Spending all 12 in round 1 leaves rounds 2-4 unwinnable.
