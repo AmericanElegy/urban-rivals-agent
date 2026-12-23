@@ -41,6 +41,98 @@ class PrintedBetTests(unittest.TestCase):
         self.assertEqual([b is not None for b in bets[0]], [False, True, True, False])
         self.assertEqual([b is not None for b in bets[1]], [True, False, True, False])
 
+    def board(self, name):
+        from urban_rivals.vision import Catalog
+        from urban_rivals.vod import AdvisorReader
+        reader = AdvisorReader(catalog=Catalog(allow_star_fallback=True))
+        reader.capture = Image.open(FRAMES / name).convert("RGB")
+        return reader, reader.capture.resize((1318, 744))
+
+    # Live, 23 Dec 2026, on a 1318-wide capture; player names are blacked out.
+    def test_a_played_card_among_coloured_scenery(self):
+        # Blue and red scenery beside Omicron (round 1, x4) passed for its stat
+        # icons, and Kusm's art for a pill marker: 38 s of round 3 without advice.
+        reader, board = self.board("browser_dec26_played_among_scenery.jpg")
+        bets = [[reader.played_pillz(board, x, side) for x in reader.CENTERS] for side in (0, 1)]
+        self.assertEqual([b is not None for b in bets[0]], [True, False, False, True])
+        self.assertEqual([b is not None for b in bets[1]], [True, False, False, True])
+        self.assertEqual((bets[0][0], bets[0][3], bets[1][3]), (5, 0, 3))
+
+    def test_an_ld_card_in_hand_has_white_stars_and_pink_icons(self):
+        reader, board = self.board("browser_dec26_ld_in_hand.jpg")
+        bets = [[reader.played_pillz(board, x, side) for x in reader.CENTERS] for side in (0, 1)]
+        self.assertEqual([b is not None for b in bets[0]], [True, False, True, False])
+        self.assertEqual([b is not None for b in bets[1]], [True, False, False, True])
+        self.assertEqual((bets[0][0], bets[0][2], bets[1][3]), (6, 0, 2))
+
+    def test_a_purple_lead_without_a_readable_marker_is_in_hand(self):
+        # Dark Eloxia, their lead: "count is unreadable" on 36 frames in a row.
+        reader, board = self.board("browser_dec26_purple_lead.jpg")
+        self.assertIsNone(reader.played_pillz(board, reader.CENTERS[0], 1))
+        found = reader.board(board, allow_mid_match=True)
+        self.assertEqual((found.state.round, found.observed_card), (2, 0))
+        self.assertEqual([p.used for p in found.state.players], [(2,), (3,)])
+
+    def test_a_title_is_never_read_upside_down(self):
+        # "RHIZOM NOEL" came out as "ON NOZIH": no advice in all of round 1.
+        reader, board = self.board("browser_dec26_title_upside_down.jpg")
+        found = reader.board(board, allow_mid_match=True)
+        self.assertEqual(found.state.players[1].hand[2].name, "Rhizom Noel")
+        self.assertEqual(found.state.players[1].hand[1].name, "Miss Ysmereth")
+
+    def test_the_end_of_a_club_name_is_not_a_card(self):
+        # "ger" (of "Hunger") stood in for Dobbs Ld, without his ability.
+        reader, board = self.board("browser_dec26_club_over_title.jpg")
+        found = reader.board(board, allow_mid_match=True)
+        self.assertEqual(found.state.players[1].hand[0].name, "Dobbs Ld")
+
+    def test_a_lead_whose_title_the_club_name_runs_into(self):
+        # Read as "TECR RUTUS": Brutus, their lead in round 2.
+        reader, board = self.board("browser_dec26_club_over_lead.jpg")
+        found = reader.board(board, allow_mid_match=True)
+        self.assertEqual((found.state.round, found.observed_card), (2, 0))
+        self.assertEqual(found.state.players[1].hand[0].name, "Brutus")
+
+
+@unittest.skipUnless(HAVE_OCR, "local OCR not installed")
+class BetLabelTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        import numpy as np
+        with np.load(FRAMES.parent / "bet_labels.npz") as data:
+            cls.numbers, cls.windows = data["numbers"].tolist(), data["windows"]
+
+    def test_reads_every_digit_from_both_card_sizes(self):
+        from urban_rivals.bet_label import read
+        self.assertEqual(set(self.numbers), set(range(1, 9)))
+        self.assertEqual([read(w) for w in self.windows], self.numbers)
+
+    def test_a_bet_of_two_digits_does_not_pass_for_one(self):
+        # None was seen live: another label's digit is drawn after an "x1".
+        from urban_rivals.bet_label import capsule, read
+        for i, one in enumerate(self.windows):
+            if self.numbers[i] != 1:
+                continue
+            x, y, w, h = capsule(one)
+            for j, other in enumerate(self.windows):
+                ox, oy, ow, oh = capsule(other)
+                if self.numbers[j] == 1 or abs(oh - h) > 1:
+                    continue
+                unit, two = h / 18, one.copy()
+                size, wide = int(18 * unit), int(12 * unit)
+                source = other[oy:oy + size, int(ox + ow + 7.8 * unit):][:, :wide]
+                left = int(x + w + (8.8 + 6.5) * unit)
+                place = two[y:y + size, left:left + wide]
+                source = source[:place.shape[0], :place.shape[1]]
+                ink = source.min(axis=2) > 150
+                place[:source.shape[0], :source.shape[1]][ink] = source[ink]
+                self.assertIsNone(read(two), (self.numbers[j], i, j))
+
+    def test_nothing_without_a_capsule(self):
+        import numpy as np
+        from urban_rivals.bet_label import read
+        self.assertIsNone(read(np.full((55, 96, 3), 90, np.uint8)))
+
 
 if __name__ == "__main__":
     unittest.main()

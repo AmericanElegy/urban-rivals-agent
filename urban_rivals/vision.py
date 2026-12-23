@@ -3,6 +3,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 import json
 import re
+import threading
 import uuid
 import time
 import unicodedata
@@ -66,6 +67,7 @@ class _RememberedOCR:
         self._model=model
         self._seen=OrderedDict()
         self._recent={}
+        self._lock=threading.Lock()     # the numbers of a first board are read side by side
 
     def __getattr__(self,name):
         return getattr(self._model,name)
@@ -78,21 +80,23 @@ class _RememberedOCR:
         setting=(pixels.shape,str(pixels.dtype),tuple(sorted(options.items())),
                  detector.limit_side_len,getattr(detector,"limit_type",None))
         key=(hashlib.blake2b(pixels.tobytes(),digest_size=16).digest(),setting)
-        if key in self._seen:
-            self._seen.move_to_end(key)
-            return self._seen[key]
-        recent=self._recent.setdefault(setting,[])
-        for seen,answer in recent:
-            if int(np.abs(seen.astype(np.int16)-pixels).max())<=self.NOISE:
-                return answer
+        with self._lock:
+            if key in self._seen:
+                self._seen.move_to_end(key)
+                return self._seen[key]
+            for seen,answer in self._recent.get(setting,()):
+                if int(np.abs(seen.astype(np.int16)-pixels).max())<=self.NOISE:
+                    return answer
         answer=self._model(pixels,**options)
-        self._seen[key]=answer
-        if len(self._seen)>self.LIMIT:
-            self._seen.popitem(last=False)
-        recent.insert(0,(pixels.copy(),answer))
-        del recent[self.RECENT:]
-        if len(self._recent)>self.LIMIT:
-            self._recent.pop(next(iter(self._recent)))
+        with self._lock:
+            self._seen[key]=answer
+            if len(self._seen)>self.LIMIT:
+                self._seen.popitem(last=False)
+            recent=self._recent.setdefault(setting,[])
+            recent.insert(0,(pixels.copy(),answer))
+            del recent[self.RECENT:]
+            if len(self._recent)>self.LIMIT:
+                self._recent.pop(next(iter(self._recent)))
         return answer
 
 
@@ -185,7 +189,9 @@ class LocalOCR:
                 detector.limit_side_len=736
             else:
                 detector.limit_side_len=192
-            result=self.model(pixels)
+            # Nothing in the game is upside down, but the rotation check turned
+            # "RHIZOM NOEL" into "ON NOZIH" (live, 23 Dec 2026): leave it out.
+            result=self.model(pixels,use_cls=False)
             if result and result[0]:
                 result=([(points,english(text),score) for points,text,score in result[0]],)+tuple(result[1:])
             return result
@@ -219,7 +225,9 @@ class LocalOCR:
     def title(self,image,box,minimum=.8):
         return self.text(image,box,minimum,first_line=True)
 
-    def number(self,image,box,palette="white"):
+    def number(self,image,box,palette="white",fallback=True):
+        """fallback=False stops before the text detector, whose settings are
+        shared: for reads made side by side."""
         import cv2
         import numpy as np
         from PIL import Image
@@ -289,7 +297,7 @@ class LocalOCR:
                 value=numeric_consensus(readings)
                 if value:
                     return value
-        for monochrome in masks:
+        for monochrome in masks if fallback else ():
             detected=self.precise_text(monochrome,(0,0,1,1),.95)
             if re.fullmatch(r"\d{1,3}",detected):
                 readings.append((detected,.95))
@@ -982,7 +990,16 @@ class CanvasReader:
         hue,sat,val=(channel.astype("int16") for channel in cv2.split(cv2.cvtColor(icons,cv2.COLOR_RGB2HSV)))
         blue=((hue>100)&(hue<125)&(sat>90)&(val>90)).sum()*(1318/w)**2
         red=(((hue<6)|(hue>168))&(sat>150)&(val>100)).sum()*(1318/w)**2
-        return not (blue>=133 and red>=60)
+        if blue>=133 and red>=60:
+            return False
+        # Ld frames: white stars, violet and pink icons (Gregor Ld, live 23
+        # Dec 2026: a card in hand taken for played). Read inside the frame,
+        # away from the scenery; a played card there has its bar.
+        icons=icons[:,int(.013*w):int(.035*w)]
+        hue,sat,val=(channel.astype("int16") for channel in cv2.split(cv2.cvtColor(icons,cv2.COLOR_RGB2HSV)))
+        violet=((hue>=100)&(hue<=145)&(sat>90)&(val>90)).sum()*(1318/w)**2
+        pink=(((hue<6)|(hue>=150))&(sat>120)&(val>100)).sum()*(1318/w)**2
+        return not (violet>=133 and pink>=60 and CanvasReader.printed_lead(None,image,x,side) is None)
 
     def printed_bet(self,image,x,side):
         """The bet on a greyed card's label, "x6 / ROUND 1" (six with the free
@@ -994,6 +1011,14 @@ class CanvasReader:
             image=full
         w,h=image.size
         y=.695 if side==0 else .245
+        # Compared with pictures of the digits first: text OCR misses most
+        # labels at 1318 wide (23 Dec 2026).
+        import numpy as np
+        from .bet_label import read as read_label
+        part=image.crop((round((x-46/1318)*w),round((y-15/744)*h),round((x+50/1318)*w),round((y+40/744)*h)))
+        count=read_label(np.array(part.convert("RGB").resize((96,55),Image.LANCZOS)))
+        if count is not None:
+            return count-1
         crop=image.crop((int((x-.034)*w),int((y-.02)*h),int((x+.036)*w),int((y+.05)*h)))
         scale=max(1,round(240/crop.width))
         label=re.compile(r"[x×]\s*(\d{1,2})\s*roun",re.I)
@@ -1045,6 +1070,11 @@ class CanvasReader:
             bid=self.printed_bet(image,x,side)
             if bid is not None:
                 return bid
+            if self.played_marker(image,x,side):
+                # Bar and capsule show, only the number is not read (Omicron,
+                # live 23 Dec 2026, among coloured scenery). The two together
+                # were on none of 1,326 cards in hand.
+                return UNREAD_SPEND
         if not self.played_marker(image,x,side):
             return None
         y=.695 if side==0 else .245
@@ -1055,7 +1085,16 @@ class CanvasReader:
             if match:
                 count=int(match[1])
         if count is None:
-            count=self.number(image,(x+.007,y+.003,x+.04,y+.052),kind="counter")
+            try:
+                count=self.number(image,(x+.007,y+.003,x+.04,y+.052),kind="counter")
+            except RecognitionError:
+                if self.GREY_PLAYED:
+                    # In colour, with neither bet nor bar: a card in hand whose
+                    # purple and yellow art passed for a marker (live, 23 Dec
+                    # 2026: Dark Eloxia and Kusm cost two rounds their advice).
+                    # The count of played cards must still match the round.
+                    return None
+                raise
         if not 1<=count<=99:
             raise RecognitionError("Played pill multiplier is outside the supported range")
         return count-1
@@ -1285,19 +1324,43 @@ class CanvasReader:
             # Legendary (Ld) frames have no white selection disc. Read a wider
             # raised-title band and accept only the card's own name there.
             import difflib
+            from .star_catalog import _LOOKALIKE
+            # "ED-O" reads as "ED-0" (live, 23 Dec 2026).
+            plain=lambda text: normalize(text).translate(_LOOKALIKE)
             for i,x in enumerate(self.CENTERS):
                 if i in used[1]:
                     continue
-                name=normalize(hands[1][i].name)
+                name=plain(hands[1][i].name)
                 # Over the first card the band also holds the end of a long guild
                 # name ("teurs CORVINE", live 21 Dec 2026): then without it.
                 for reach in (.07,.04) if i==0 else (.07,):
-                    band=normalize(self.precise_text(image,(x-reach,.075,x+.085,.115),.7))
+                    words=self.precise_text(image,(x-reach,.075,x+.085,.115),.7).split()
+                    # Or the club name runs over the title's first letter
+                    # ("TECR RUTUS", live 23 Dec 2026): then what follows it.
+                    bands=[plain(" ".join(words[k:])) for k in range(len(words) if i==0 else 1)]
                     # A short name must match whole ("TOR", live 13 Dec 2026).
-                    if (len(band)>=3 and band==name) or (len(band)>=4 and difflib.SequenceMatcher(None,band,name).ratio()>=.8):
+                    if any((len(band)>=3 and band==name) or (len(band)>=4 and difflib.SequenceMatcher(None,band,name).ratio()>=.8)
+                           for band in bands):
                         lifted.append(i)
                         break
         return lifted
+
+    def _read_ahead(self,image):
+        """Read every card's power and damage at once. Reading them one after
+        another was most of the 3-6 s before a match's first suggestion (23
+        Dec 2026). The answers are only remembered by the OCR: board() asks
+        for each again where it needs it, and decides as before."""
+        if not isinstance(self.ocr,LocalOCR):
+            return
+        from concurrent.futures import ThreadPoolExecutor
+        def read(box):
+            try:
+                self.ocr.number(image,box,fallback=False)
+            except Exception:
+                pass            # board() meets the same trouble, and reports it
+        boxes=[self.stat_box(x,row[2],damage) for row in self.CARD_ROWS for x in self.CENTERS for damage in (False,True)]
+        with ThreadPoolExecutor(6) as pool:
+            list(pool.map(read,boxes))
 
     def board(self,image,previous=None,submitted=None,allow_mid_match=False):
         cached_banner=getattr(self,"_last_banner",None)
@@ -1356,6 +1419,8 @@ class CanvasReader:
         hands=[]
         spent=[]
         raised_titles={}
+        if self.GREY_PLAYED and self.initial_hand is None:
+            self._read_ahead(image)
         for side, (name_y,overlay_y,stat_y,star_y) in enumerate(self.CARD_ROWS):
             hand=[]
             used=[]
@@ -1364,6 +1429,15 @@ class CanvasReader:
                     rt=self.raised_title(image,x,.8)
                     raised_titles[i]=rt
                     text=rt or self.title(image,(x-.055,name_y-.02,x+.065,name_y+.08),.8)
+                    if (self.GREY_PLAYED and i==0 and self.initial_hand is None
+                            and self.catalog.star_catalog is not None):
+                        # The end of their club name stands just above this
+                        # card's title: "ger" of "Hunger" over Dobbs Ld, "TE CR"
+                        # over Zhu Tang (live, 23 Dec 2026). Start below it.
+                        below=self.title(image,(x-.055,name_y+.005,x+.065,name_y+.08),.8)
+                        if (normalize(below)!=normalize(text) and below.strip()
+                                and self.catalog.star_catalog.resolve(below) is not None):
+                            text=below
                 else:
                     text=self.card_name(image,x,name_y,side,.8)
                 played=self.played_pillz(image,x,side)

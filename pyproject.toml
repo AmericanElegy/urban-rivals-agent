@@ -19,4 +19,4 @@ urban-rivals = "urban_rivals.__main__:main"
 include = ["urban_rivals*"]
 
 [tool.setuptools.package-data]
-urban_rivals = ["data/*.json"]
+urban_rivals = ["data/*.json", "data/*.npz"]

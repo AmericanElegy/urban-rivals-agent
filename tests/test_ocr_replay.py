@@ -74,7 +74,8 @@ class DetectorConfigurationTests(unittest.TestCase):
         class Model:
             text_det=SimpleNamespace(limit_side_len=333)
             fail=False
-            def __call__(self,pixels):
+            def __call__(self,pixels,use_cls):
+                assert use_cls is False      # game text is never upside down
                 self.seen=self.text_det.limit_side_len
                 if self.fail:
                     raise RuntimeError("inference failed")

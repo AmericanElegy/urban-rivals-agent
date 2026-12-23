@@ -123,6 +123,19 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
 - iClintz's robots.txt blocks AI crawlers: don't check cards there in bulk.
 - `local/round-two` files made before 09:00 on 23 Dec (train-00001 to 00004, test-00000) used the old rules; the frozen code there has the new ones since.
 
+## First session on the new planner (2026-12-23, 15:21-16:31)
+- 22 matches: 14 won, 6 lost, 2 results not read. Before that day's restart the live record was about even or below, but this is one session.
+- **Reading fixes from its frames** (not live-tested yet; replaying the session's saved frames, 19 matches, gave advice in 62 rounds instead of 58, up to 14 s earlier, lost none, and recorded 44 rounds completely instead of 36):
+  - The text reader's rotation check is off (`use_cls=False`): it read "RHIZOM NOEL" upside down.
+  - Bets on played cards are read by comparing digit pictures (`bet_label.py`, `data/bet_digits.npz`): text OCR missed most at 1318 pixels wide. 403 of 527 held-out images read, none wrong. No x9 or two-digit label has been seen; those fall back to text OCR. When frames with them turn up, add pictures.
+  - A played card among coloured scenery, an Ld card in hand (white stars, pink icons) and a purple lead are no longer mistaken for each other's state.
+  - The end of a club name is not taken for the first card's title ("ger" for Dobbs Ld) and may run into a lead's title ("TECR RUTUS").
+  - The first board of a match reads its 16 numbers side by side: 15.6 s down to 6.6 s on a busy machine, same boards. Live it was 3-6 s; check `read` in `readings.jsonl`.
+- **Cards:** ED-O 3 stars prints 7/4 (was 8/4). Miss Ysmereth and BLAIR are newer than our card pages (12 Nov 2026, number 2722): their 3-star levels are in `LIVE_CARDS` as printed. The official card pages now need a login. Auditing the 76 cards seen that day against their printed numbers found nothing else.
+- `advisor-frames/` keeps 4,000 frames now (was 1,500, less than that session).
+- **Open:** the 15:24 match was lost in round 3 right after the Advisor showed 100% (Felynn, 1 pillz, against Maurice with their pillz at 0). By our rules only a 0-pillz bid loses that round. Its frames were already deleted. If a round with a sure win is lost again, look at its frames.
+- The user wants to hear about bugs in the game itself, to file a ticket.
+
 ## Next steps
 0. **New model, trained on realistic hands: finished 2026-12-13, tied, not live.** Over 3,993 fresh deals it scored 50.0% (+-1.0) against the live model; against human-style play it scored 76.6% and the live model 78.1% (+-1.4 each, 1,495 deals). `real-check` on the same 6,274 real moves was mixed: same card 51.9% vs 52.6% for the live model, average bid gap 1.80 vs 1.78, rounds won when its card was played 53.0% vs 52.3%. So realistic hands did not lift it either; don't repeat this run without changing the model or its inputs. Files in `local/realhands/` (`bigduel.log`, `real-check-live.json`, `real-check-new.json`).
    - **Heavy jobs pause while the user plays:** start them with `python local/vod-tools/yield_to_play.py <command>`. The training ran during live matches and readings came every 3-4 s instead of about 2 (12 matches, none with all four rounds recorded).

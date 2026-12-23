@@ -103,14 +103,15 @@ def save_flag(output,note="",frames=None,results=None):
     return folder
 
 
-ADVISOR_FRAME_LIMIT=1500
+ADVISOR_FRAME_LIMIT=4000
 
 
 def keep_advisor_frame(output,capture,result,sequence,run_id,limit=ADVISOR_FRAME_LIMIT):
     """Keep every Advisor frame (full size, as the reader saw it) with its
     reading in local/advisor-frames/, so a missed suggestion can be replayed
     after the match without the player pressing Flag. The oldest frames are
-    deleted past the limit (about four matches)."""
+    deleted past the limit (about 45 matches, 1.5 GB: 22 matches on 23 Dec 2026
+    outran the old 1,500 and took the frames of a lost one with them)."""
     folder=Path(output)/"advisor-frames"
     folder.mkdir(parents=True,exist_ok=True)
     stamp=time.strftime("%Y%m%d-%H%M%S")

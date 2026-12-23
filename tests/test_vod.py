@@ -1242,6 +1242,19 @@ class BottomRoundTests(unittest.TestCase):
         catalog = StarCatalog()
         self.assertEqual(catalog.by_face("Day:-2OppPilz. Min0 Bet>3Pillz:+3Life", 8, 4, 4).name, "Nox Ld")
         self.assertIsNone(catalog.by_face("Bet>3Pillz:+3Life", 8, 4, 4))
+        # Live, 23 Dec 2026: passed for Jane Ramba Cr ("-2 Opp Damage, Min 1").
+        self.assertEqual(catalog.by_face("Asmmetiyi-3opp Damage,MinO Oamage+2", 7, 4, 3).name, "ED-O")
+
+    def test_a_card_newer_than_the_saved_pages(self):
+        # Live, 23 Dec 2026: "MISS YSMERETH" 9/3 was played as Ysmereth 8/4.
+        from urban_rivals.star_catalog import StarCatalog
+        catalog = StarCatalog()
+        miss = catalog.resolve("MISSYSMERETH", stars=3, power=9, damage=3)
+        self.assertEqual((miss.name, miss.power, miss.damage, len(miss.card.ability)), ("Miss Ysmereth", 9, 3, 1))
+        self.assertEqual(catalog.resolve("YSMERETH", stars=4, power=9, damage=4).name, "Ysmereth")
+        self.assertEqual(len(catalog.resolve("BLAIR", stars=3, power=9, damage=3).card.ability), 2)
+        # Only its 3-star level has been seen: no guess about another one.
+        self.assertIsNone(catalog.resolve("BLAIR", stars=5, power=9, damage=7))
 
     def test_dec_2026_card_in_hand_with_dark_stars_is_not_played(self):
         # Live, 12 Dec 2026, round 4: their lead Eyrton Cr has dark stars but

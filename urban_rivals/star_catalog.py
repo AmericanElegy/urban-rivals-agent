@@ -27,7 +27,18 @@ LIVE_CHANGES = {
     ("Dark Estalt", 2): {"power": 7, "damage": 2},                                # iClintz, 21 Dec 2026
     ("Dark Estalt", 3): {"power": 7, "damage": 4},                                # live, 21 Dec 2026
     ("Scylla Cr", 2): {"ability": "Equalizer: -1 Opp Damage, Min 3"},             # live, 23 Dec 2026 (was Min 2)
+    ("ED-O", 3): {"power": 7},                                                    # live, 23 Dec 2026 (was 8)
 }
+
+# Cards newer than the saved official pages (which end at 12 Nov 2026), one
+# level each, exactly as printed on a live board. Their other levels are
+# unknown: such a card is then played on its printed numbers alone.
+LIVE_CARDS = (
+    {"name": "Miss Ysmereth", "clan": "Komboka", "level": 3, "power": 9, "damage": 3,       # 23 Dec 2026
+     "ability": "Reprisal: +1 Life Per Damage", "bonus": "+1 Pillz And Life"},
+    {"name": "BLAIR", "clan": "Jungo", "level": 3, "power": 9, "damage": 3,                 # 23 Dec 2026
+     "ability": "Cancel Opp. Pillz & Life Modif.", "bonus": "+2 Life"},
+)
 
 
 def _normalize(text: str) -> str:
@@ -79,7 +90,11 @@ class StarCatalog:
             else Path(__file__).resolve().parent / "data" / "card_reference.json"
         )
         raw = json.loads(path.read_text(encoding="utf-8"))
-        pages = raw.get("official_evolution_pages", [])
+        pages = list(raw.get("official_evolution_pages", []))
+        known = {_normalize(str(lvl.get("name", ""))) for page in pages for lvl in page.get("levels") or []}
+        new = [card for card in LIVE_CARDS if _normalize(card["name"]) not in known]
+        pages += [{"levels": [card]} for card in new]
+        self._one_level = {_normalize(card["name"]) for card in new}
         self._by_name: dict[str, list[StarEvolution]] = {}
         self._by_name_level: dict[tuple[str, int], StarEvolution] = {}
 
@@ -169,6 +184,11 @@ class StarCatalog:
         that is covered or misread. The ability must match by itself: cards of
         a clan share the bonus, so Nox Ld passed for Talhia on the whole text."""
         read = _normalize(text)
+        # As many digits as the card's text has, but others: another card
+        # (ED-O's "-3 Opp Damage, Min 0" passed for Jane Ramba Cr's "-2 ...
+        # Min 1", 23 Dec 2026). Fewer or more digits prove nothing.
+        digits = lambda words: re.findall(r"\d", re.sub(r"min[o0]", "min0", words.replace("0pp", "opp")))
+        shown = digits(read)
         scored = []
         for evos in self._by_name.values():
             for e in evos:
@@ -176,6 +196,9 @@ class StarCatalog:
                     continue
                 ability, bonus = _normalize(e.ability_text), _normalize(e.bonus_text)
                 if len(ability) < 6 or len(read) <= len(bonus):
+                    continue
+                own = digits(ability + bonus)
+                if len(own) == len(shown) and own != shown:
                     continue
                 first = read[:len(read) - len(bonus)] if bonus else read
                 last = read[len(read) - len(bonus):] if bonus else ""
@@ -270,6 +293,9 @@ class StarCatalog:
                 if stars is not None:
                     return min(stat_matches, key=lambda e: abs(e.level - stars))
                 return stat_matches[-1]
+
+            if norm in self._one_level:
+                return None                    # a level of a new card not seen yet
 
         # 3. Fallback to star level even if OCR stat had a transient mismatch.
         if stars is not None and (norm, stars) in self._by_name_level:
