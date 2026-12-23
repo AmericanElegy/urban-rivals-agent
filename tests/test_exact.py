@@ -206,7 +206,8 @@ class RoundTwoModelTests(unittest.TestCase):
         b, pairs = round_two.template_inputs(s)
         self.assertEqual(pairs.shape[:2], (3, 3))
         self.assertTrue(np.isfinite(pairs).all())
-        self.assertEqual(b.shape, (12,))
+        self.assertEqual((b.shape, b[0]), ((13,), 0))
+        self.assertEqual(round_two.template_inputs(s, swapped=True)[0][0], 1)
 
     def test_reachable_boards_are_real_results(self):
         from urban_rivals import round_two

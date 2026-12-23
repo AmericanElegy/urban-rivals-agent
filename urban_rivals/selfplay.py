@@ -210,10 +210,17 @@ def _use_model(model: str) -> None:
 
     "network:<path>" plays one round deep with that model, as before 23 Dec
     2026; a bare path also solves rounds 2-4 exactly. "habit=<share>:<path>"
-    sets how much of the opponent is assumed to bid like a person."""
+    sets how much of the opponent is assumed to bid like a person.
+    "round2=<file>;<any of these>" plays round 1 with that round_two.py file
+    ("round2=none;..." without one)."""
     from . import planner, value_model
     os.environ["UR_AGENT_SOLVER"] = "exact"
     os.environ.pop("UR_AGENT_HABIT", None)
+    os.environ.pop("UR_AGENT_ROUND_TWO", None)
+    if model.startswith("round2="):
+        os.environ["UR_AGENT_ROUND_TWO"], model = model[7:].split(";", 1)
+        if os.environ["UR_AGENT_ROUND_TWO"] != "none" and not os.path.exists(os.environ["UR_AGENT_ROUND_TWO"]):
+            raise ValueError("No round-2 model at " + os.environ["UR_AGENT_ROUND_TWO"])
     if model.startswith("network:"):
         model = model.split(":", 1)[1]
         os.environ["UR_AGENT_SOLVER"] = "network"

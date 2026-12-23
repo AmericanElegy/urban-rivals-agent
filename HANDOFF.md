@@ -104,6 +104,8 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
 - `UR_AGENT_SOLVER=network` brings the old planner back. In `selfplay.duel`, name the old one `network:local/value_model.npz`.
 - Speed: round 2 about 0.7 s, round 3 under 0.1 s.
 - **Round 1: `urban_rivals/round_two.py`.** Solving round 1 takes 20-30 s on every core, so a network learns the solved round-2 boards. `local/round-two/run_generate.py <hours> <workers>` (wrapped in yield_to_play) makes the data from the frozen code in `local/round-two/code`; then `python -m urban_rivals.round_two train`. The planner uses `local/round_two_model.npz` as soon as it exists, so **train to another file (`--out`) and duel it first** (`UR_AGENT_ROUND_TWO` picks the file).
+- Round-1 network so far (23 Dec): the old value network is 12.9 points off on solved round-2 boards; the new one 8.7 / 7.7 / 6.6 / 5.8 with 400 / 800 / 2,000 / 4,400 hands. New hands teach most, so each hand is solved at 10 boards only (1,600 hands in 7 minutes). The 2,000-hand trial scored 53.1% (+-3.1, 398 deals) against the same solver without it. Not installed yet.
+- To duel one: `duel("round2=<file.npz>;local/value_model.npz", "round2=none;local/value_model.npz")`.
 - Run long jobs from a frozen copy of the code: a comparison was spoiled by editing `planner.py` while its workers were loading it.
 
 ## Rules corrected (2026-12-23)

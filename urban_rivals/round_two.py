@@ -32,7 +32,7 @@ from .engine import State, _apply
 FOLDER = Path("local") / "round-two"
 DEFAULT_PATH = Path("local") / "round_two_model.npz"
 LIVES, PILLZ = 26, 21
-VERSION = 1
+VERSION = 2
 
 
 # ------------------------------------------------------------------- inputs --
@@ -73,9 +73,10 @@ def _pair(state, i, j):
     return out
 
 
-def template_inputs(state):
-    """(inputs of the board itself, inputs of each pair [mine, theirs, :])."""
-    board = [float(state.leader == 0), .5 if state.day is None else float(state.day)]
+def template_inputs(state, swapped=False):
+    """(inputs of the board itself, inputs of each pair [mine, theirs, :]).
+    swapped: a training board seen from the other seat (see _inputs_of)."""
+    board = [float(swapped), float(state.leader == 0), .5 if state.day is None else float(state.day)]
     for p in state.players:
         board += [.5 if p.last_won is None else float(p.last_won),
                   sum(e.life for e in p.effects) / 5, sum(e.pillz for e in p.effects) / 5,
@@ -163,7 +164,9 @@ def _low_priority():
         import ctypes
         k = ctypes.windll.kernel32
         k.GetCurrentProcess.restype = ctypes.c_void_p
-        k.SetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()), 0x4000)   # below normal
+        me = ctypes.c_void_p(k.GetCurrentProcess())
+        if k.GetPriorityClass(me) != 0x40:          # idle already (yield_to_play.py): stay there
+            k.SetPriorityClass(me, 0x4000)          # below normal
 
 
 def reachable(state, i, j):
@@ -185,8 +188,13 @@ def reachable(state, i, j):
     return out
 
 
+BOARDS = 10
+
+
 def solve_batch(args):
-    """`count` dealt hands, one random pairing and result each, solved exactly."""
+    """`count` dealt hands, one random pairing and result each, solved exactly
+    at BOARDS of its lives and pillz. New hands teach most: 8 boards a hand did
+    nearly as well as all 180 (7.0 points off against 6.6), at a third the cost."""
     seed, count, test, share = args
     from . import human_policy
     from .selfplay import hand_pool
@@ -201,14 +209,16 @@ def solve_batch(args):
             if not boards:
                 continue
             after, life, pillz = rng.choice(boards)
-            value = exact.value(after, life, pillz, habit=habit, iterations=60)
+            pick = sorted(rng.sample(range(life.shape[1]), min(BOARDS, life.shape[1])))
+            life, pillz = life[:, pick], pillz[:, pick]
+            value = exact.value(after, life, pillz, habit=habit, iterations=40)
         except ValueError:
             continue
         out.append((after, np.concatenate([life, pillz]).astype(np.int8), value.astype(np.float32)))
     return out
 
 
-def generate(hours, workers=10, folder=FOLDER, share=.25, per_file=400, test_files=5, log=print):
+def generate(hours, workers=10, folder=FOLDER, share=.25, per_file=1600, test_files=2, log=print):
     """Solve boards until the time is up. Files are complete or absent, so a
     stopped run carries on where it was. test-*: hands never trained on."""
     from concurrent.futures import ProcessPoolExecutor
@@ -236,15 +246,22 @@ def generate(hours, workers=10, folder=FOLDER, share=.25, per_file=400, test_fil
 
 
 def _inputs_of(path):
-    """One data file as arrays, kept beside it (…-v<VERSION>.npz)."""
+    """One data file as arrays, kept beside it (…-v<VERSION>.npz). Training
+    boards are there twice, the second time from the other seat with 1 - value
+    and a flag: only the opponent is taken to bid like a person, so the two
+    are not quite opposite."""
+    from .value_model import mirrored
     path = Path(path)
     kept = path.with_name(f"{path.stem}-v{VERSION}.npz")
     if not kept.exists():
         data = pickle.loads(path.read_bytes())
-        made = [template_inputs(r[0]) for r in data["rows"]]
+        rows = [(r[0], r[1], r[2], False) for r in data["rows"]]
+        if path.name.startswith("train"):
+            rows += [(mirrored(t), res[[1, 0, 3, 2]], 1 - v, True) for t, res, v, _ in rows]
+        made = [template_inputs(r[0], r[3]) for r in rows]
         np.savez(kept, board=np.stack([m[0] for m in made]), pairs=np.stack([m[1] for m in made]),
-                 of=np.repeat(np.arange(len(made)), [len(r[2]) for r in data["rows"]]),
-                 res=np.concatenate([r[1] for r in data["rows"]], 1), value=np.concatenate([r[2] for r in data["rows"]]),
+                 of=np.repeat(np.arange(len(made)), [len(r[2]) for r in rows]),
+                 res=np.concatenate([r[1] for r in rows], 1), value=np.concatenate([r[2] for r in rows]),
                  share=data["share"])
     with np.load(kept) as d:
         return {k: d[k] for k in d.files}
@@ -252,7 +269,7 @@ def _inputs_of(path):
 
 # ----------------------------------------------------------------- training --
 
-def _network(board_width, pair_width, size=128, head=512):
+def _network(board_width, pair_width, size=128, head=512, dropout=.1):
     from torch import nn
     import torch
 
@@ -261,7 +278,7 @@ def _network(board_width, pair_width, size=128, head=512):
         for k, (a, b) in enumerate(zip(widths, widths[1:])):
             layers.append(nn.Linear(a, b))
             if last or k < len(widths) - 2:
-                layers.append(nn.ReLU())
+                layers += [nn.ReLU(), nn.Dropout(dropout)]
         return nn.Sequential(*layers)
 
     class Net(nn.Module):
@@ -317,7 +334,10 @@ def train(folder=FOLDER, out=DEFAULT_PATH, epochs=40, lr=1.5e-3, situations=192,
     steps = epochs * max(1, n // situations)
     opt = torch.optim.AdamW(net.parameters(), lr=lr, weight_decay=1e-3)
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, lr, total_steps=steps + 1, pct_start=.1)
-    loss_fn = torch.nn.BCEWithLogitsLoss()
+
+    def loss_fn(out, y, of):        # every situation counts alike, however many boards it has
+        each = torch.nn.functional.binary_cross_entropy_with_logits(out, y, reduction="none")
+        return (each / torch.bincount(of)[of]).sum() / (of[-1] + 1)
     rng = np.random.default_rng(0)
 
     def batch(d, pick):
@@ -341,7 +361,7 @@ def train(folder=FOLDER, out=DEFAULT_PATH, epochs=40, lr=1.5e-3, situations=192,
         for k in range(0, n - situations + 1, situations):
             x, y = batch(data["train"], order[k:k + situations])
             opt.zero_grad()
-            loss_fn(net(*x), y).backward()
+            loss_fn(net(*x), y, x[2]).backward()
             opt.step()
             sched.step()
         test = errors(data["test"])
