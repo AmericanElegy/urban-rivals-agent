@@ -2,10 +2,12 @@
 
 Two measures, because neither is enough alone:
   - the round 1 win chance. With the round-1 network installed it is the
-    solver's (`rank`), which sorts recorded winners from losers well: on 1,138
-    matches the best fifth of hands won 89%, the worst fifth 58%. The old value
-    model (80% and 66%) still does the card and clan tables. The best of many
-    tries is partly luck;
+    solver's (`rank`). On 1,138 recorded matches it rates a matchup well (best
+    fifth won 89%, worst 58%), but that comes from the opponent's hand and how
+    the two meet: our own hand's strength counted for only .37 (+-.34) of what
+    it claims, and whole decks' ratings did not follow their records at all
+    (r = .03, 77 decks). The old value model is no better there, and still does
+    the card and clan tables. The best of many tries is partly luck;
   - whole matches, the Advisor playing both seats, old deck and changed deck
     dealt the same cards against opponents the search never saw. Only a swap
     that also wins here is worth suggesting.
@@ -303,11 +305,11 @@ def _chance(args):
 def rank(decks: list, foes: list, deals: int = 150, seed: int = 9, workers: int | None = None) -> list[dict]:
     """Decks by the solver's round 1 win chance, all on the same deals.
 
-    About 0.1 s a deal on 10 cores, so far cheaper than `play`. On 1,138
-    recorded matches the worst fifth of hands by this measure won 58% and the
-    best fifth 89% (AUC .67; the old value model .58). The chance counts on an
-    opponent who sometimes bids like a person, so an average deck scores above
-    50%: compare decks with each other. `gain` is against the first deck."""
+    About 0.1 s a deal on 10 cores, so far cheaper than `play`. Not proven on
+    real records (see the top of this file): a reason to try a deck, not to call
+    it better. The chance counts on an opponent who sometimes bids like a person,
+    so an average deck scores above 50%: compare decks with each other. `gain` is
+    against the first deck."""
     from . import round_two
     if round_two.load() is None:
         raise ValueError("No round-1 network: run this from the main folder, where local/round_two_model.npz is")
@@ -368,7 +370,10 @@ def check(rows: list[dict], text: str | None = None, deals: int = 400, workers: 
     if unread:
         lines += [f"**The Advisor can't read the ability of {', '.join(unread)}**, so it counts as a card without one.", ""]
     lines += [f"**Strength: {played[0]['won']:.0%} (± {played[0]['ci95']:.0%})** over {played[0]['deals']} matches, with "
-              "the Advisor playing both sides against real opponents' hands. 50% is the average deck they brought.", ""]
+              "the Advisor playing both sides against real opponents' hands. 50% is the average deck they brought.", "",
+              "**These are the Advisor's own estimates, not proof.** In recorded matches they judged matchups well, but "
+              "a hand's own strength showed only about a third of the effect they claim, and deck ratings did not follow "
+              "real win records.", ""]
     lines += ["## Cards, weakest first", "", "| card | stars | hands with it, against hands without it |", "|---|---|---|"]
     lines += [f"| {c.name} | {c.stars} | {100 * w:+.1f} points |" for c, w in card_worth(table, deck)]
     clans = by_clan(table, search)
