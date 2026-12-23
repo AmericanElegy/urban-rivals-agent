@@ -632,15 +632,29 @@ def _card_effects(state, side, card_index):
 FURY_AFTER_MODIFIERS = True
 
 
-def resolve(state: State, first: Move, second: Move, detail: dict | None = None) -> State:
-    """Resolve indexed side-0 and side-1 moves, independent of leader order.
+class Clash:
+    """Two cards meeting: everything that does not depend on the size of the
+    bids (only on which side of a "Bet" threshold they fall). resolve() and the
+    bid-table solver (exact.py) both finish the round from here."""
+    __slots__ = ("cards", "active", "cancelled", "power", "damage", "tune_out", "tie")
 
-    `detail`, if given, receives the round's "attack" totals (as the clash
-    screen shows them)."""
+    def __init__(self, cards, active, cancelled, power, damage, tune_out, tie):
+        self.cards, self.active, self.cancelled = cards, active, cancelled
+        self.power, self.damage, self.tune_out, self.tie = power, damage, tune_out, tie
+
+    def modifiers(self, side, name):
+        """The active effects that change `name` for this side, in order."""
+        active = self.active
+        protected = any(e.stat == "protect_" + name for e in active[side]) or any(
+            e.stat == "protect_" + name and e.both for e in active[1-side])
+        return [e for owner in (side, 1 - side) for e in active[owner]
+                if e.stat == name and (e.both or (owner != side) == e.opponent)
+                and not (protected and e.amount < 0)]
+
+
+def clash(state: State, first: Move, second: Move) -> Clash:
+    """The part of resolve() shared by every bid for these two cards."""
     moves = (first, second)
-    for side, move in enumerate(moves):
-        if not is_legal(state, side, move):
-            raise ValueError(f"Illegal move for side {side}: {move}")
     rows = [_card_effects(state, side, m.card) for side, m in enumerate(moves)]
     cards = [r[0] for r in rows]
     eff_clans = [r[1] for r in rows]
@@ -783,18 +797,6 @@ def resolve(state: State, first: Move, second: Move, detail: dict | None = None)
         return True
     active=[tuple(e for e in row if kept(e, cancelled[i])) for i,row in enumerate(active)]
 
-    def stat(side, name, initial):
-        result = initial
-        protected = any(e.stat == "protect_" + name for e in active[side]) or any(
-            e.stat == "protect_" + name and e.both for e in active[1-side])
-        for owner in (side, 1 - side):
-            for e in active[owner]:
-                if e.stat == name and (e.both or (owner != side) == e.opponent):
-                    if protected and e.amount < 0:
-                        continue
-                    result = _modify(result, e)
-        return result
-
     bases = {}
     for name in ("power", "damage"):
         exchanging = [any(e.stat == "exchange_" + name for e in row) for row in active]
@@ -816,14 +818,38 @@ def resolve(state: State, first: Move, second: Move, detail: dict | None = None)
             if imposing[i]:
                 base[1-i] = values[i]
         bases[name] = base
-    power = [max(0, stat(i, "power", bases["power"][i])) for i in range(2)]
+    ties = [any(e.stat == "tie_break" for c in p.hand for e in c.ability) for p in state.players]
+    met = Clash(cards, active, cancelled, None, bases["damage"],
+                any(e.stat == "tune_out" for row in active for e in row),
+                [ties[i] and not ties[1-i] for i in range(2)])
+    met.power = [max(0, _apply(met.modifiers(i, "power"), bases["power"][i])) for i in range(2)]
+    return met
+
+
+def _apply(effects, value):
+    for e in effects:
+        value = _modify(value, e)
+    return value
+
+
+def resolve(state: State, first: Move, second: Move, detail: dict | None = None) -> State:
+    """Resolve indexed side-0 and side-1 moves, independent of leader order.
+
+    `detail`, if given, receives the round's "attack" totals (as the clash
+    screen shows them)."""
+    moves = (first, second)
+    for side, move in enumerate(moves):
+        if not is_legal(state, side, move):
+            raise ValueError(f"Illegal move for side {side}: {move}")
+    met = clash(state, first, second)
+    cards, active, cancelled, power = met.cards, met.active, met.cancelled, met.power
+    def stat(side, name, initial):
+        return _apply(met.modifiers(side, name), initial)
     attack = [max(0, stat(i, "attack", power[i] * (m.pillz + 1))) for i, m in enumerate(moves)]
     if detail is not None:
         detail["attack"] = tuple(attack)
-    tune_out = any(e.stat == "tune_out" for row in active for e in row)
+    tune_out, tie = met.tune_out, met.tie
     contest = [m.pillz + 1 for m in moves] if tune_out else attack
-    ties = [any(e.stat == "tie_break" for c in p.hand for e in c.ability) for p in state.players]
-    tie = [ties[i] and not ties[1-i] for i in range(2)]
     winner = max(range(2), key=lambda i: (contest[i], tie[i], -cards[i].stars, i == state.leader))
     killshot = [attack[i] >= 2 * attack[1-i] for i in range(2)]
     # Official Perfect pillz: one pill fewer would have lost the round.
@@ -837,12 +863,12 @@ def resolve(state: State, first: Move, second: Move, detail: dict | None = None)
     life = [p.life for p in state.players]
     pillz = [p.pillz - m.pillz - 3 * m.fury for p, m in zip(state.players, moves)]
     if FURY_AFTER_MODIFIERS:
-        damage = max(0, stat(winner, "damage", bases["damage"][winner])) + 2 * moves[winner].fury
+        damage = max(0, stat(winner, "damage", met.damage[winner])) + 2 * moves[winner].fury
     else:
-        damage = max(0, stat(winner, "damage", bases["damage"][winner] + 2 * moves[winner].fury))
+        damage = max(0, stat(winner, "damage", met.damage[winner] + 2 * moves[winner].fury))
     loser = 1 - winner
     # "+1 Life Per Damage" on defeat counts the losing card's own Damage.
-    dealt = {winner: damage, loser: max(0, stat(loser, "damage", bases["damage"][loser])) + 2 * moves[loser].fury}
+    dealt = {winner: damage, loser: max(0, stat(loser, "damage", met.damage[loser])) + 2 * moves[loser].fury}
     life[loser] = max(0, life[loser] - damage)
     def triggered(owner, e):
         return (owner != winner if e.condition == "defeat" else

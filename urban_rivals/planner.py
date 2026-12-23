@@ -245,6 +245,79 @@ class Plan:
     lead_card: int
 
 
+HABIT_SHARE = .25
+
+
+def solver() -> str:
+    """"exact" (default): rounds 2-4 are solved to the end of the match.
+    UR_AGENT_SOLVER=network: one round deep, then the value model, as before
+    23 Dec 2026 (duels compare the two)."""
+    return os.environ.get("UR_AGENT_SOLVER") or "exact"
+
+
+def _habit():
+    """How real players bid, mixed into the perfect opponent (None without a fit)."""
+    from . import exact, human_policy
+    share = float(os.environ.get("UR_AGENT_HABIT") or HABIT_SHARE)
+    path = os.environ.get("UR_AGENT_HUMAN_POLICY") or str(human_policy.DEFAULT_PATH)
+    if path not in _HABITS:
+        _HABITS[path] = human_policy.load(path)
+    policy = _HABITS[path]
+    return exact.Habit.from_policy(policy, share) if policy and share else None
+
+
+_HABITS: dict = {}
+
+
+def _exact_job(args):
+    from . import exact
+    board, habit = args
+    return exact.value(*board, habit=habit, iterations=80)
+
+
+def _share_out(leaf, jobs):
+    """The next round's boards, over every core when the pool is running."""
+    if _POOL is None or len(jobs) < 4:
+        return [leaf(*job) for job in jobs]
+    return list(_POOL.map(_exact_job, [(job, leaf.keywords["habit"]) for job in jobs]))
+
+
+def _exact_plan(state, side, observed_card, allow_fury):
+    """The plan with every later round solved (see exact.py). Round 1 is too
+    wide to solve in time: its round-2 boards are valued by the network that
+    learned the solved answers (round_two.py), or None without one. Ours is
+    always side 0 there."""
+    from functools import partial
+    import numpy as np
+    from . import exact
+    from .value_model import mirrored
+    first = len(state.players[0].hand) - len(state.players[0].used) > 3
+    if first:
+        from . import round_two
+        learned = round_two.load()
+        if learned is None:
+            return None
+    board = state if side == 0 else mirrored(state)
+    me, other = board.players
+    pillz = [np.array([p.pillz], np.int32) for p in board.players]
+    life = [np.array([p.life], np.int32) for p in board.players]
+    habit = _habit()
+    pairs = None if observed_card is None else {
+        (i, observed_card) for i in range(len(me.hand)) if i not in me.used}
+    leaf = learned.value if first else partial(exact.value, habit=habit, iterations=80)
+    tabs, moves = exact.tables(board, life, pillz, leaf, pairs,
+                               _share_out if len(me.used) == 1 else exact.one_by_one)
+    if not allow_fury:
+        plain = ~moves[0][1].astype(bool)
+        tabs = {k: t[:, plain] for k, t in tabs.items()}
+        moves[0] = tuple(m[plain] for m in moves[0])
+    solved = exact.played(board, tabs, moves, pillz, habit)
+    card, mix, _, value, _, mine, _ = max(solved, key=lambda g: float(g[3][0]))
+    chosen = [(Move(*m), float(q)) for m, q in zip(mine, mix[0]) if m[1] + 3 * m[2] <= me.pillz]
+    return Plan(tuple(m for m, _ in chosen), tuple(q for _, q in chosen), float(value[0]),
+                card if observed_card is None else observed_card)
+
+
 @lru_cache(maxsize=256)
 def plan(state: State, side: int = 0, observed_card: int | None = None,
          allow_fury: bool = True, rollouts: int = ROLLOUTS) -> Plan:
@@ -256,6 +329,10 @@ def plan(state: State, side: int = 0, observed_card: int | None = None,
         raise ValueError("Responder must supply the observed opponent card")
     if side == leader and observed_card is not None:
         raise ValueError("Leader cannot observe an opponent lead card")
+    if solver() == "exact":
+        found = _exact_plan(state, side, observed_card, allow_fury)
+        if found is not None:
+            return found
     me = state.players[side]
     if side == leader:
         games = [(_moves(state, side, OUR_BIDS, card, allow_fury), _moves(state, 1 - side, THEIR_BIDS))

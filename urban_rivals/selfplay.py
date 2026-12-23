@@ -206,8 +206,20 @@ def play_vs_human(rng: random.Random, state: State, model_seat: int) -> tuple[li
 
 
 def _use_model(model: str) -> None:
-    """Point this process's planner at one value model (never rollouts)."""
+    """Point this process's planner at one value model (never rollouts).
+
+    "network:<path>" plays one round deep with that model, as before 23 Dec
+    2026; a bare path also solves rounds 2-4 exactly. "habit=<share>:<path>"
+    sets how much of the opponent is assumed to bid like a person."""
     from . import planner, value_model
+    os.environ["UR_AGENT_SOLVER"] = "exact"
+    os.environ.pop("UR_AGENT_HABIT", None)
+    if model.startswith("network:"):
+        model = model.split(":", 1)[1]
+        os.environ["UR_AGENT_SOLVER"] = "network"
+    elif model.startswith("habit="):
+        share, model = model[6:].split(":", 1)
+        os.environ["UR_AGENT_HABIT"] = share
     os.environ.pop("UR_AGENT_VALUE", None)
     os.environ["UR_AGENT_VALUE_MODEL"] = model
     planner.plan.cache_clear()

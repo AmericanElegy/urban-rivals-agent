@@ -1,4 +1,4 @@
-# Handoff: Urban Rivals Advisor (as of 2026-12-21)
+# Handoff: Urban Rivals Advisor (as of 2026-12-23)
 
 Read this first in a new chat. It lists where things stand, the rules, and what's next.
 
@@ -95,6 +95,16 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
 - **Practice hands were unrealistic (found 2026-12-13).** Self-play always dealt two cards from each of two clans, at full stars, from 12 life. Only 15% of real hands have that shape, and most matches start at 14. `HandPool` in `selfplay.py` now deals real hands and variations of them, and keeps one match in five for testing only. So "retraining has stopped improving it" was only ever tested on the old hands.
 - A new model should only go live if it does at least as well on this check as on the bot tests.
 
+## Exact solving (2026-12-23)
+- **Rounds 2, 3 and 4 are now solved to the end of the match** (`urban_rivals/exact.py`), not one round deep plus the value network. `engine.clash` prepares two cards once; all bids are then resolved together in numpy. `tests/test_exact.py` holds it to `engine.resolve` on random real cards.
+- Why: on 290 real round-4 boards the old network was 16 points off on average, and it cost about 5 points of win chance per round-3 move.
+- Results: **61.4% (+-3.9) against the old planner** (249 deals, both seats, round 1 still on the old network); 84.8% against the human-style opponent (the old planner scored 78.1% on other deals). Against what real opponents bid in the recorded matches, its top move is worth 5.0 (+-2.2) points more per round-2 move and about 5 (+-3) per round-3 move.
+- `planner.HABIT_SHARE` (.25): the opponent is taken to bid like a person (`human_policy.json`) a quarter of the time and perfectly otherwise (a restricted Nash response). Shares of 0-.5 score alike on real moves; above 0 also picks sensibly on lost boards, where perfect play calls every move equal.
+- `UR_AGENT_SOLVER=network` brings the old planner back. In `selfplay.duel`, name the old one `network:local/value_model.npz`.
+- Speed: round 2 about 0.7 s, round 3 under 0.1 s.
+- **Round 1: `urban_rivals/round_two.py`.** Solving round 1 takes 20-30 s on every core, so a network learns the solved round-2 boards. `local/round-two/run_generate.py <hours> <workers>` (wrapped in yield_to_play) makes the data from the frozen code in `local/round-two/code`; then `python -m urban_rivals.round_two train`. The planner uses `local/round_two_model.npz` as soon as it exists, so **train to another file (`--out`) and duel it first** (`UR_AGENT_ROUND_TWO` picks the file).
+- Run long jobs from a frozen copy of the code: a comparison was spoiled by editing `planner.py` while its workers were loading it.
+
 ## Next steps
 0. **New model, trained on realistic hands: finished 2026-12-13, tied, not live.** Over 3,993 fresh deals it scored 50.0% (+-1.0) against the live model; against human-style play it scored 76.6% and the live model 78.1% (+-1.4 each, 1,495 deals). `real-check` on the same 6,274 real moves was mixed: same card 51.9% vs 52.6% for the live model, average bid gap 1.80 vs 1.78, rounds won when its card was played 53.0% vs 52.3%. So realistic hands did not lift it either; don't repeat this run without changing the model or its inputs. Files in `local/realhands/` (`bigduel.log`, `real-check-live.json`, `real-check-new.json`).
    - **Heavy jobs pause while the user plays:** start them with `python local/vod-tools/yield_to_play.py <command>`. The training ran during live matches and readings came every 3-4 s instead of about 2 (12 matches, none with all four rounds recorded).
@@ -124,6 +134,6 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
   - `_RememberedOCR`: the memory that stops unchanged parts of the screen being read twice.
 - `urban_rivals/vod.py`: the video readers and `AdvisorReader`, the live reader for the newer layouts.
 - `urban_rivals/bridge.py`: the local server the extension talks to. It saves every Advisor frame.
-- `urban_rivals/planner.py`, `value_model.py`, `selfplay.py`: decision-making and training.
+- `urban_rivals/planner.py`, `exact.py`, `round_two.py`: decision-making. `value_model.py`, `selfplay.py`: the older network (round 1 until the new one is in) and duels.
 - `urban_rivals/real_check.py`: the real-player check.
 - `browser-extension/`: `worker.js`, `overlay.js`, `popup.js`.
