@@ -109,6 +109,7 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
   - Where it comes from (each hand also rated against 8 fixed hands; slopes with player effects, 1 = as strong as claimed): the opponent's hand .85 (+-.35), how the two hands meet .85 (+-.28), **our own hand only .37 (+-.34)**. Good draws from one deck: .36 (+-.46). So it rates matchups, not decks.
 - `deck_check.rank(decks, foes)` compares whole decks with that measure (about 0.1 s a deal). `Deck-Check.ps1` searches swaps with it, on two separate sets of deals, before playing the best five. **Don't recommend decks from it yet:** its ranking of 91 listed decks (`local/round-two/rank-1.pkl`) has no link with their records (r = .03; quarters won 77, 73, 77, 76%). The old network is no better on our own hand (AUC .507).
 - Paths given to Python inside a longer text (`round2=...`) must start with `C:/`: Git Bash doesn't convert `/c/...` there.
+- **Everything together (solver plus `candidate-1`) scored 63.4% (+-3.4, 298 deals) against the old planner** that ran before 23 Dec.
 - To duel one: `duel("round2=<file.npz>;local/value_model.npz", "round2=none;local/value_model.npz")`.
 - Run long jobs from a frozen copy of the code: a comparison was spoiled by editing `planner.py` while its workers were loading it.
 
