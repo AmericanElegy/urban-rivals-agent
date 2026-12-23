@@ -1099,6 +1099,10 @@ class CanvasReader:
             raise RecognitionError("Played pill multiplier is outside the supported range")
         return count-1
 
+    # The usual box cuts the top off an opponent's damage digit: 18 of 56 went
+    # unread on first boards (live, 23 Dec 2026), none with it 4 pixels higher.
+    DAMAGE_RISE=-.0055
+
     @staticmethod
     def stat_box(x,y,damage=False):
         return (x-.075,y+(.035 if damage else -.045),x-.025,y+(.09 if damage else .03))
@@ -1139,7 +1143,23 @@ class CanvasReader:
                 current=0
         return runs
 
+    @staticmethod
+    def _shiny_star_mask(strip):
+        """Shiny cards: white stars with only a rim of pale blue."""
+        r,g,b=(strip[:,:,i].astype("int16") for i in range(3))
+        return CanvasReader._star_mask(strip)|((strip.min(axis=2)>170)&(b>=r-10))
+
     def stars(self,image,x,y):
+        """The lit stars of a card. The rims alone undercount a shiny card
+        (Kusm 2 stars as 1, live 23 Dec 2026), white alone runs into the glare
+        of others: the white count is taken only where it finds more."""
+        count=self._count_stars(image,x,y,self._star_mask)
+        try:
+            return max(count,self._count_stars(image,x,y,self._shiny_star_mask))
+        except RecognitionError:
+            return count
+
+    def _count_stars(self,image,x,y,star_mask):
         """Count lit stars as star-sized blobs sitting inside the dark star bar.
 
         Bright card art beside the bar is too tall or not framed by the bar, so
@@ -1154,7 +1174,7 @@ class CanvasReader:
         x1,x2=max(0,int((x-.05)*w)),min(w,int((x+.05)*w))
         y1,y2=max(0,int((y-.02)*h)),min(h,int((y+.02)*h))
         window=pixels[y1:y2,x1:x2]
-        mask=self._star_mask(window).astype("uint8")
+        mask=star_mask(window).astype("uint8")
         r,g,b=(window[:,:,i].astype("int16") for i in range(3))
         # The bar is near-black, or green while a highlighted condition applies.
         dark=(window.max(axis=2)<95)|((r<90)&(g>r+30)&(g>b+10)&(g<200))
@@ -1358,7 +1378,8 @@ class CanvasReader:
                 self.ocr.number(image,box,fallback=False)
             except Exception:
                 pass            # board() meets the same trouble, and reports it
-        boxes=[self.stat_box(x,row[2],damage) for row in self.CARD_ROWS for x in self.CENTERS for damage in (False,True)]
+        boxes=[self.stat_box(x,row[2]+(self.DAMAGE_RISE if side and damage else 0),damage)
+               for side,row in enumerate(self.CARD_ROWS) for x in self.CENTERS for damage in (False,True)]
         with ThreadPoolExecutor(6) as pool:
             list(pool.map(read,boxes))
 
@@ -1508,7 +1529,8 @@ class CanvasReader:
                             return None
                         stars=optional(lambda d:self.stars(image,x,star_y+d),star_offsets)
                         power=optional(lambda d:self.number(image,self.stat_box(x,stat_y+d)))
-                        damage=optional(lambda d:self.number(image,self.stat_box(x,stat_y+d,True)))
+                        damage=optional(lambda d:self.number(image,self.stat_box(x,stat_y+d,True)),
+                                        (self.DAMAGE_RISE,)+offsets if self.GREY_PLAYED and side==1 else offsets)
                         if stars is None and (power is None or damage is None):
                             raise RecognitionError("Evolution stars could not be counted")
                         evo=self.catalog.star_catalog.resolve(text,stars=stars,power=power,damage=damage)

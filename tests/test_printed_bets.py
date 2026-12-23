@@ -86,6 +86,14 @@ class PrintedBetTests(unittest.TestCase):
         found = reader.board(board, allow_mid_match=True)
         self.assertEqual(found.state.players[1].hand[0].name, "Dobbs Ld")
 
+    def test_a_shiny_card_keeps_its_level(self):
+        # White stars with a blue rim were counted as one, and the damage digit
+        # stuck out of its box: Kusm 6/3 (2 stars) was played as 6/2 (1 star).
+        reader, board = self.board("browser_dec26_shiny_stars.jpg")
+        found = reader.board(board, allow_mid_match=True)
+        kusm = found.state.players[1].hand[2]
+        self.assertEqual((kusm.name, kusm.power, kusm.damage, kusm.stars), ("Kusm", 6, 3, 2))
+
     def test_a_lead_whose_title_the_club_name_runs_into(self):
         # Read as "TECR RUTUS": Brutus, their lead in round 2.
         reader, board = self.board("browser_dec26_club_over_lead.jpg")

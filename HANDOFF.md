@@ -130,7 +130,9 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
   - Bets on played cards are read by comparing digit pictures (`bet_label.py`, `data/bet_digits.npz`): text OCR missed most at 1318 pixels wide. 403 of 527 held-out images read, none wrong. No x9 or two-digit label has been seen; those fall back to text OCR. When frames with them turn up, add pictures.
   - A played card among coloured scenery, an Ld card in hand (white stars, pink icons) and a purple lead are no longer mistaken for each other's state.
   - The end of a club name is not taken for the first card's title ("ger" for Dobbs Ld) and may run into a lead's title ("TECR RUTUS").
-  - The first board of a match reads its 16 numbers side by side: 15.6 s down to 6.6 s on a busy machine, same boards. Live it was 3-6 s; check `read` in `readings.jsonl`.
+  - Shiny cards (white stars with a blue rim) were counted with too few stars: 20 of 256 counts wrong before, 3 now.
+  - The opponent's damage box sat too low and cut the digit: 18 of 56 unread on first boards, now none (`DAMAGE_RISE`). Both together had Kusm 6/3 replayed as 6/2.
+  - The first board of a match reads its 16 numbers side by side: 15.6 s down to 4.3 s on a busy machine, same boards. Live it was 3-6 s; check `read` in `readings.jsonl`.
 - **Cards:** ED-O 3 stars prints 7/4 (was 8/4). Miss Ysmereth and BLAIR are newer than our card pages (12 Nov 2026, number 2722): their 3-star levels are in `LIVE_CARDS` as printed. The official card pages now need a login. Auditing the 76 cards seen that day against their printed numbers found nothing else.
 - `advisor-frames/` keeps 4,000 frames now (was 1,500, less than that session).
 - **Open:** the 15:24 match was lost in round 3 right after the Advisor showed 100% (Felynn, 1 pillz, against Maurice with their pillz at 0). By our rules only a 0-pillz bid loses that round. Its frames were already deleted. If a round with a sure win is lost again, look at its frames.
