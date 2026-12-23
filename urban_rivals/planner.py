@@ -245,7 +245,7 @@ class Plan:
     lead_card: int
 
 
-HABIT_SHARE = .25
+HABIT_SHARE = .5       # James chose it 23 Dec: +0.5 points a round on real rounds, 48% head-to-head against .25
 
 
 def solver() -> str:
