@@ -394,8 +394,10 @@ def duel(a: str, b: str, deals: int = 300, seed: int = 21, workers: int | None =
                                      chunksize=4) if s is not None]
     means = [sum(s) / 2 for s in pairs]
     n = len(means)
-    mean = sum(means) / n if n else float("nan")
-    sd = (sum((m - mean) ** 2 for m in means) / max(1, n - 1)) ** .5 if n else float("nan")
+    if not n:       # a wrong model path fails every deal alike
+        raise ValueError(f"No deal could be played: check both models ({a}, {b})")
+    mean = sum(means) / n
+    sd = (sum((m - mean) ** 2 for m in means) / max(1, n - 1)) ** .5
     return {"deals": n, "score_a": round(mean, 3), "ci95": round(1.96 * sd / max(1, n) ** .5, 3),
             "seconds": round(time.time() - started, 1), "a": a, "b": b}
 

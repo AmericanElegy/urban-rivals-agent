@@ -1,11 +1,11 @@
 """How a deck does against the hands real opponents brought, and which card to change.
 
 Two measures, because neither is enough alone:
-  - the value model's round 1 chance, over every hand the deck can deal and
-    hundreds of recorded opponents. It takes milliseconds, so it can try every
-    swap. On 1,121 recorded matches it sorts winners from losers only a little
-    (the best fifth of hands won 84%, the worst fifth 69%), and the best of
-    thousands of tries is partly luck;
+  - the round 1 win chance. With the round-1 network installed it is the
+    solver's (`rank`), which sorts recorded winners from losers well: on 1,138
+    matches the best fifth of hands won 89%, the worst fifth 58%. The old value
+    model (80% and 66%) still does the card and clan tables. The best of many
+    tries is partly luck;
   - whole matches, the Advisor playing both seats, old deck and changed deck
     dealt the same cards against opponents the search never saw. Only a swap
     that also wins here is worth suggesting.
@@ -177,32 +177,22 @@ def played_cards(rows: list[dict], catalog: StarCatalog, at_least: int = 2) -> l
     return out
 
 
-def swaps(scorer: Scorer, cards: list, pool: list[Card], cap: int = EFC_STARS, top: int = 5) -> list[tuple]:
-    """Best single changes by the model: (gain, position, new card)."""
-    table = scorer.deck(cards)
-    base = float(table.mean())
-    clans = {c.clan for c in cards}
-    names = {c.name for c in cards}
+def options(cards: list, pool: list[Card], cap: int = EFC_STARS) -> list[tuple[int, Card]]:
+    """Single changes that keep the deck's clans and the star cap: (position, new card)."""
+    clans, names = {c.clan for c in cards} | {"Oculus"}, {c.name for c in cards}
     leaders = any(c.clan == "Leader" for c in cards)
     total = sum(c.stars for c in cards)
-    found = []
-    for i, old in enumerate(cards):
-        rest = [c for j, c in enumerate(cards) if j != i]
-        others = [h for h in HANDS if i in h]
-        same = float(table[[i not in h for h in HANDS]].mean())
-        for new in pool:
-            if new.name in names or new.clan not in clans | {"Oculus"} or (new.clan == "Leader" and leaders):
-                continue
-            # Same total, or fill up a deck that is below the cap.
-            if total - old.stars + new.stars > cap or new.stars < old.stars:
-                continue
-            deck = rest[:i] + [new] + rest[i:]
-            score = (float(scorer.hands([[deck[k] for k in h] for h in others]).mean()) + same) / 2
-            found.append((score - base, i, new))
-    found.sort(key=lambda x: (-x[0], x[2].name))
-    # One idea per card added and per card removed, so the list isn't one swap five times.
+    # Same total, or fill up a deck that is below the cap.
+    return [(i, new) for i, old in enumerate(cards) for new in pool
+            if new.name not in names and new.clan in clans and not (new.clan == "Leader" and leaders)
+            and old.stars <= new.stars <= old.stars + cap - total]
+
+
+def varied(found: list[tuple], top: int) -> list[tuple]:
+    """The best (gain, position, new card): one idea per card added and two per
+    card removed, so the list isn't one swap five times."""
     out, added, removed = [], set(), Counter()
-    for gain, i, new in found:
+    for gain, i, new in sorted(found, key=lambda x: (-x[0], x[2].name)):
         if gain <= 0 or len(out) == top:
             break
         if new.name not in added and removed[i] < 2:
@@ -210,6 +200,35 @@ def swaps(scorer: Scorer, cards: list, pool: list[Card], cap: int = EFC_STARS, t
             added.add(new.name)
             removed[i] += 1
     return out
+
+
+def solved_swaps(cards: list, pool: list[Card], foes: list, top: int = 5, workers: int | None = None,
+                 deals: tuple[int, int] = (60, 240)) -> list[tuple]:
+    """Best single changes by `rank`: every one on a few deals, then the best
+    20 on other deals, so a lucky first look doesn't count."""
+    with_swap = lambda found: [cards[:i] + [new] + cards[i + 1:] for i, new in found]
+    found = options(cards, pool)
+    for k, (n, keep) in enumerate(zip(deals, (20, len(found)))):
+        if not found:
+            return []
+        gains = rank([cards] + with_swap(found), foes, n, seed=31 + k, workers=workers)[1:]
+        best = sorted(zip(gains, found), key=lambda x: -x[0]["gain"])[:keep]
+        found = [f for _, f in best]
+    return varied([(g["gain"], i, new) for g, (i, new) in best], top)
+
+
+def swaps(scorer: Scorer, cards: list, pool: list[Card], cap: int = EFC_STARS, top: int = 5) -> list[tuple]:
+    """Best single changes by the old value model: (gain, position, new card)."""
+    table = scorer.deck(cards)
+    base = float(table.mean())
+    found = []
+    for i, new in options(cards, pool, cap):
+        deck = cards[:i] + [new] + cards[i + 1:]
+        others = [h for h in HANDS if i in h]
+        same = float(table[[i not in h for h in HANDS]].mean())
+        score = (float(scorer.hands([[deck[k] for k in h] for h in others]).mean()) + same) / 2
+        found.append((score - base, i, new))
+    return varied(found, top)
 
 
 def _match(rng: random.Random, state: State) -> float:
@@ -266,10 +285,59 @@ def play(decks: list, foes: list, deals: int = 400, seed: int = 5, workers: int 
     return out
 
 
+def _chance(args):
+    """Side 0's round 1 win chance for one deal: rounds 2-4 as the round-1
+    network learned them, round 1 solved over them."""
+    hand, foe, leader, day = args
+    from . import exact, round_two
+    from .planner import _habit
+    state = State((Player(hand, LIFE, PILLZ, start_life=LIFE, start_pillz=PILLZ),
+                   Player(foe, LIFE, PILLZ, start_life=LIFE, start_pillz=PILLZ)), leader=leader, day=day)
+    try:
+        return float(exact.value(state, [[LIFE], [LIFE]], [[PILLZ], [PILLZ]], leaf=round_two.load().value,
+                                 habit=_habit(), iterations=40)[0])
+    except ValueError:
+        return None
+
+
+def rank(decks: list, foes: list, deals: int = 150, seed: int = 9, workers: int | None = None) -> list[dict]:
+    """Decks by the solver's round 1 win chance, all on the same deals.
+
+    About 0.1 s a deal on 10 cores, so far cheaper than `play`. On 1,138
+    recorded matches the worst fifth of hands by this measure won 58% and the
+    best fifth 89% (AUC .67; the old value model .58). The chance counts on an
+    opponent who sometimes bids like a person, so an average deck scores above
+    50%: compare decks with each other. `gain` is against the first deck."""
+    from . import round_two
+    if round_two.load() is None:
+        raise ValueError("No round-1 network: run this from the main folder, where local/round_two_model.npz is")
+    rng = random.Random(seed)
+    drawn = [(rng.sample(range(SIZE), 4), rng.choice(foes), rng.randrange(2), rng.random() < .5) for _ in range(deals)]
+    jobs = [(tuple(deck[i] for i in spots), *rest) for deck in decks for spots, *rest in drawn]
+    unique = list(dict.fromkeys(jobs))      # decks alike but for one card share half their deals
+    with ProcessPoolExecutor(max_workers=workers or max(1, (os.cpu_count() or 2) - 1)) as pool:
+        known = dict(zip(unique, pool.map(_chance, unique, chunksize=4)))
+    table = [[known[j] for j in jobs[k * deals:(k + 1) * deals]] for k in range(len(decks))]
+    good = [i for i in range(deals) if all(row[i] is not None for row in table)]
+    if not good:
+        raise ValueError("No deal could be valued")
+
+    def spread(values):
+        n, mean = len(values), sum(values) / len(values)
+        return mean, 1.96 * (sum((v - mean) ** 2 for v in values) / max(1, n - 1) / n) ** .5
+
+    out = []
+    for row in table:
+        chance, ci = spread([row[i] for i in good])
+        gain, gain_ci = spread([row[i] - table[0][i] for i in good])
+        out.append({"deals": len(good), "chance": chance, "ci95": ci, "gain": gain, "gain_ci95": gain_ci})
+    return out
+
+
 def check(rows: list[dict], text: str | None = None, deals: int = 400, workers: int | None = None,
           log=print) -> str:
     """The report, as Markdown."""
-    from . import value_model
+    from . import round_two, value_model
     catalog = StarCatalog()
     model = value_model.load()
     if model is None:
@@ -287,7 +355,8 @@ def check(rows: list[dict], text: str | None = None, deals: int = 400, workers: 
     log(f"{len(search)} opponents to search with, {len(fresh)} kept back for the matches")
     scorer = Scorer(model, search)
     table = scorer.deck(deck)
-    ideas = swaps(scorer, deck, played_cards(rows, catalog))
+    pool = played_cards(rows, catalog)
+    ideas = solved_swaps(deck, pool, search, workers=workers) if round_two.load() else swaps(scorer, deck, pool)
     changed = [deck[:i] + [new] + deck[i + 1:] for _, i, new in ideas]
     log(f"{len(ideas)} swaps to try in {deals} matches each")
     played = play([deck] + changed, fresh, deals, workers=workers)

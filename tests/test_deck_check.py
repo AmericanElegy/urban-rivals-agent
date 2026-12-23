@@ -85,6 +85,30 @@ class DeckCheckTests(unittest.TestCase):
             self.assertEqual(new.stars, self.deck[i].stars)     # the deck is at 25 already
             self.assertNotIn(new.name, ("Marina", "XU52"))
 
+    def test_a_swap_is_ranked_on_the_same_deals(self):
+        """Hands score by their stars here: a stronger card gains, on its own deals only."""
+        stronger = [*self.deck[:-1], self.catalog.evolutions("XU52")[-1].card]
+        asked = []
+
+        class Inline:
+            def __init__(self, **_): pass
+            def __enter__(self): return self
+            def __exit__(self, *_): pass
+            def map(self, _job, jobs, chunksize=1):
+                asked.extend(jobs)
+                return [sum(c.stars for c in j[0]) / 20 for j in jobs]
+        with mock.patch.object(deck_check, "ProcessPoolExecutor", Inline), \
+                mock.patch("urban_rivals.round_two.load", return_value=object()):
+            same, better = deck_check.rank([self.deck, stronger], [tuple(self.deck[:4])], deals=40)
+            self.assertLess(len(asked), 80)         # a deal without the changed card is valued once
+            self.assertEqual((same["gain"], better["deals"]), (0, 40))
+            changed = sum(self.deck[-1] in j[0] for j in asked)
+            self.assertAlmostEqual(better["gain"], better["chance"] - same["chance"])
+            self.assertGreater(better["gain"], 0)
+            self.assertGreater(changed, 0)
+            pool = deck_check.parse_deck("Balixto 2, Sarah 3, Marina 4, XU52 5, C-Ortez 5, Dark Sylth 3, Rekt Ld 3, Vona 4", self.catalog)
+            self.assertEqual(deck_check.solved_swaps(self.deck, pool, [tuple(self.deck[:4])]), [])   # equal stars gain nothing
+
     def test_a_card_not_dealt_changes_nothing(self):
         other = [*self.deck[:-1], self.catalog.evolutions("Vona")[-1].card]
         played = []
