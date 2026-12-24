@@ -132,15 +132,19 @@ All 612 kinds of card text were compared with the engine; 33 suspected errors we
 - **Night abilities:** a page shows only the half for the game's clock, which runs three times faster than ours (24 Dec: night from about 15:20 to 19:20 our time, then day for four hours, and so on). The 27 cards saved by day were read again at night: `NIGHT_HALVES` now has all 46 levels. None is missing.
 - Not modelled: Fractal (Limitless), Hekate (Overdose), Genesis (a fifth round), and the clan lists of BeatsGPT 4, Wendy 2, Jed LeRouge 5, Gheistling 3. Unproven, left alone: two Exchanges, Impose against Exchange, the life after Reanimate, coming back from a knock-out by a life loss, an Oculus joining Leaders.
 - **All 2,515 official pages were re-read on 24 Dec** (the user agreed, through their Chrome): 15 cards had changed since November (22 levels, in `LIVE_CHANGES`), no new cards.
-- `ENGINE_REVISION` is v4. Boards solved under other rules (`local/round-two/*.pkl`) are refused for training; `candidate-1` still comes from the old rules and habit share .25.
+- `ENGINE_REVISION` is v4. Boards solved under other rules (`local/round-two/*.pkl`) are refused for training; `candidate-1` still comes from the old rules and habit share .25. `candidate-3` (rules v4, share .5, 28,800 hands) is being made by `local/round-two/night_v4.sh` (log beside it; started 24 Dec 17:12); it installs nothing, its duel decides.
 
 ## Round 1 solved exactly is worth little (2026-12-24)
 On 150 real openings the exact solution beat the network's shown move by +0.49 (+-.20) points of win chance (leading +.70, answering +.31), for 80-100 processor-seconds leading and 25 answering. Not worth it live.
 
-## Habits of real opponents (first look, 2026-12-24; the study is still to do)
+## Habits of real opponents (studied 2026-12-24; nothing changed in the Advisor)
 - **EFC is the user's goal**, tournaments a distant second.
-- In the user's own EFC matches, opponents who play first bet 0 pillz in 48% (+-9) of 118 rounds (with the rounds the live run had missed). **This is not an EFC habit in general:** most video rows are EFC too (their `mode` says `vod`; the source title says EFC), and there it is 25-29% for every video maker. So it is a reading error (not a matter of missing rows), the players at the user's rank, or a reaction to the deck. Answering is 27%, like the videos.
-- 4-star openers get 0 pillz in 24% when leading, 3% when answering. Cards without an active bonus and cards with a Stop get 0 no more often than others.
+- **Real, but only in the user's own EFC matches:** opponents who play first bet 0 pillz in 50% (+-9) of 107 rounds 1-3 (about 46% with unread rounds counted), 28% (+-2) in the videos. Not a reading error (91 of 91 printed labels agree with the log), not the mix of rounds, not a few opponents or days, not the user's deck. The players at the user's rank or the last weeks are what is left; no data to prove it. When answering they bet 0 in 23%, like the videos.
+- **Real everywhere:** when answering they save pillz on weak cards and hardly ever on 4-5 star cards (0 pillz: 2 stars 50%, 4+ stars 5%); 4+ pillz behind or 5+ life ahead means more 0 bids; Fury is rare early and about 30% in round 4.
+- **Not shown:** the user's hunch of a Stop card with 0 pillz when our card has much to stop (30% against 27%); bluffing with strong cards on their own lead; reactions to our last bid; repeating their own bluff; clan habits (27 clans).
+- **Using them does not win more.** Solver with a card-aware habit instead of the table, against the real card and bid, 3,393 rounds: +0.30 (+-0.48) points a round, an independent rebuild +0.25 (+-0.45), averaged over the mix +0.06 (+-0.16). Habit share .8 when we lead: +1.26 (+-1.02) with a clean table, but -4.8 against a perfect opponent. Keep the table and share .5.
+- **Undecided for the user's own opponents:** +1.9 (+-1.7) on 218 live rounds, only +0.3 (+-1.6) with the lead card really played. Test again on NEW live matches only, one variant: card-aware in this round and later, share .5, scored with the real lead card, averaged over the mix (about 240 matches show a 1-point gain; 83 so far). Scripts and models: `local/habits-1224/`.
+- Seven live matches had a lead that did not alternate; one could be settled by the rules and was fixed (`lead_inferred`), six (15-17 Dec) fit both ways and stay as they are.
 
 ## First session on the new planner (2026-12-23, 15:21-16:31)
 - 22 matches: 14 won, 6 lost, 2 results not read. Before that day's restart the live record was about even or below, but this is one session.
@@ -186,7 +190,7 @@ The user flagged 21:20:18 because the suggestion came slowly: the match's first 
 - A replay or bridge check of advice must run from the main folder (the networks are there): from `ur-dev` it falls back to simulations, slower and with other advice.
 
 ## Missed rounds (2026-12-24)
-Of 48 gaps in the logged matches of 23 and 24 Dec, 45 are now read from the saved frames or were no fault. **Not seen live yet.** Tests: `test_clash_strip.py`, `test_missed_rounds.py`.
+Of 48 gaps in the logged matches of 23 and 24 Dec, 45 are now read from the saved frames or were no fault. **Confirmed live on 24 Dec (15:30-15:35, two EFC matches):** all 8 rounds with both bids, both round-4 bids off the clash screen, night recognised, both draws recorded. Tests: `test_clash_strip.py`, `test_missed_rounds.py`.
 - **The clash ("VS") screen shows both bids** as strips of capsules, one of them the free pill. `clash_strip.py` counts them; it settles round-4 bids and open round-3 ones (marked `clash_read`). It costs about 15 ms on frames without a board, up to 1.5 s around a clash in rounds 1-2: watch the first live matches for that.
 - **The night clock was not read live** in 88 of 140 rounds (moon of 185 pixels, limit 180), so Night/Day cards were advised without it. Replays of the saved JPEGs hid this.
 - "BATTLE LOG" beside a name starting with "In" spelled "login": the run stopped as if signed out, twice, losing round 4 and the result.
