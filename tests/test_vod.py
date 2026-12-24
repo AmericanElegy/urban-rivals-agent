@@ -1227,7 +1227,9 @@ class BottomRoundTests(unittest.TestCase):
     def test_cards_changed_in_the_live_game(self):
         from urban_rivals.star_catalog import StarCatalog
         catalog = StarCatalog()
-        self.assertEqual(catalog.resolve("Dark Kalaa", 2, 6, 3).card.ability[0].stat, "regen")
+        # "Regen 1, Max 12" in a video of Dec 2025; the official page of Nov
+        # and Dec 2026 has "Heal 1, Max 14".
+        self.assertEqual(catalog.resolve("Dark Kalaa", 2, 6, 3).card.ability[0].stat, "heal")
         self.assertEqual(catalog.resolve("Dunkelstern", 3, 8, 4).card.ability[0].minimum, 3)
         self.assertEqual(catalog.resolve("Dunkelstern", 3).damage, 4)
         # Matches recorded before the change keep the card they were played with.
@@ -1245,19 +1247,31 @@ class BottomRoundTests(unittest.TestCase):
         # Live, 23 Dec 2026: passed for Jane Ramba Cr ("-2 Opp Damage, Min 1").
         self.assertEqual(catalog.by_face("Asmmetiyi-3opp Damage,MinO Oamage+2", 7, 4, 3).name, "ED-O")
 
-    def test_a_card_newer_than_the_saved_pages(self):
+    def test_cards_released_since_november(self):
         # Live, 23 Dec 2026: "MISS YSMERETH" 9/3 was played as Ysmereth 8/4.
         from urban_rivals.star_catalog import StarCatalog
         catalog = StarCatalog()
         miss = catalog.resolve("MISSYSMERETH", stars=3, power=9, damage=3)
         self.assertEqual((miss.name, miss.power, miss.damage, len(miss.card.ability)), ("Miss Ysmereth", 9, 3, 1))
         self.assertEqual(catalog.resolve("YSMERETH", stars=4, power=9, damage=4).name, "Ysmereth")
-        self.assertEqual(len(catalog.resolve("BLAIR", stars=3, power=9, damage=3).card.ability), 2)
+        self.assertEqual(catalog.resolve("BLAIR", stars=5, power=9, damage=8).card.ability[0].stat, "cancel_power")
+        for name in ("Maelstrom", "Dark Walker", "Dr Quartz", "Ray Gunn", "Circana", "Miss Ysmereth", "Zarduxxt", "Blair"):
+            levels = catalog.evolutions(name)
+            self.assertGreaterEqual(len(levels), 3, name)
+            self.assertTrue(all(e.ability_parsed and e.bonus_parsed for e in levels), name)
+        self.assertIn("Infiltrates(Bangers|Freaks|GHEIST|La Junta)", catalog.resolve("Dark Walker").ability_text)
+
+    def test_a_card_newer_than_the_saved_pages(self):
+        from unittest.mock import patch
+        from urban_rivals import star_catalog
+        new = {"name": "Brandnew", "clan": "Jungo", "level": 3, "power": 9, "damage": 3, "ability": "Power +1", "bonus": "+2 Life"}
+        with patch.object(star_catalog, "LIVE_CARDS", (new,)):
+            catalog = star_catalog.StarCatalog()
+        self.assertEqual(catalog.resolve("BRANDNEW", stars=3, power=9, damage=3).name, "Brandnew")
+        self.assertEqual(catalog.resolve("BRANDNEW").name, "Brandnew")
         # Only its 3-star level has been seen: no guess about another one.
-        self.assertIsNone(catalog.resolve("BLAIR", stars=5, power=9, damage=7))
-        self.assertIsNone(catalog.resolve("BLAIR", stars=5, power=9))
-        self.assertIsNone(catalog.resolve("BLAIR", stars=2, power=8))
-        self.assertEqual(catalog.resolve("BLAIR").name, "BLAIR")
+        for seen in (dict(stars=5, power=9, damage=7), dict(stars=5, power=9), dict(stars=2, power=8)):
+            self.assertIsNone(catalog.resolve("BRANDNEW", **seen))
 
     def test_dec_2026_card_in_hand_with_dark_stars_is_not_played(self):
         # Live, 12 Dec 2026, round 4: their lead Eyrton Cr has dark stars but

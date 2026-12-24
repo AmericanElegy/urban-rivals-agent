@@ -32596,6 +32596,110 @@
         "kind": "official",
         "url": "https://www.urban-rivals.com/game/characters/?id_perso=2074"
       }
+    },
+    {
+      "ability": "Copy: Opp. Ability",
+      "bonus": "Stop Opp. Bonus",
+      "clan": "Piranas",
+      "damage": 5,
+      "name": "Maelstrom",
+      "power": 9,
+      "level": 4,
+      "source": {
+        "kind": "official",
+        "url": "https://www.urban-rivals.com/game/characters/?id_perso=2723"
+      }
+    },
+    {
+      "ability": "Cancel Opp. Power Modif.",
+      "bonus": "Infiltrated",
+      "clan": "Oculus",
+      "damage": 7,
+      "name": "Dark Walker",
+      "power": 9,
+      "level": 5,
+      "source": {
+        "kind": "official",
+        "url": "https://www.urban-rivals.com/game/characters/?id_perso=2724"
+      }
+    },
+    {
+      "ability": "Attack +15",
+      "bonus": "After : Power +3",
+      "clan": "Tolvack",
+      "damage": 6,
+      "name": "Dr Quartz",
+      "power": 6,
+      "level": 4,
+      "source": {
+        "kind": "official",
+        "url": "https://www.urban-rivals.com/game/characters/?id_perso=2725"
+      }
+    },
+    {
+      "ability": "Reprisal: -4 Opp Pow. & Dmg,min 0",
+      "bonus": "Day: Power And Damage + 1",
+      "clan": "GhosTown",
+      "damage": 6,
+      "name": "Ray Gunn",
+      "power": 8,
+      "level": 4,
+      "source": {
+        "kind": "official",
+        "url": "https://www.urban-rivals.com/game/characters/?id_perso=2726"
+      }
+    },
+    {
+      "ability": "Brawl: -2 Opp Damage, Min 1",
+      "bonus": "Bet > 3 Pillz: +3 Life",
+      "clan": "Zenith",
+      "damage": 6,
+      "name": "Circana",
+      "power": 8,
+      "level": 4,
+      "source": {
+        "kind": "official",
+        "url": "https://www.urban-rivals.com/game/characters/?id_perso=2727"
+      }
+    },
+    {
+      "ability": "Reprisal: Cancel Opp Pow & Dam Mod",
+      "bonus": "+1 Pillz And Life",
+      "clan": "Komboka",
+      "damage": 8,
+      "name": "Miss Ysmereth",
+      "power": 9,
+      "level": 5,
+      "source": {
+        "kind": "official",
+        "url": "https://www.urban-rivals.com/game/characters/?id_perso=2728"
+      }
+    },
+    {
+      "ability": "Bet > 3 Pillz: -3 Opp. Pow. & Dam., Min 3",
+      "bonus": "-8 Opp Attack, Min 3",
+      "clan": "Sakrohm",
+      "damage": 7,
+      "name": "Zarduxxt",
+      "power": 6,
+      "level": 5,
+      "source": {
+        "kind": "official",
+        "url": "https://www.urban-rivals.com/game/characters/?id_perso=2729"
+      }
+    },
+    {
+      "ability": "Cancel Opp. Power Modif.",
+      "bonus": "+2 Life",
+      "clan": "Jungo",
+      "damage": 8,
+      "name": "Blair",
+      "power": 9,
+      "level": 5,
+      "source": {
+        "kind": "official",
+        "url": "https://www.urban-rivals.com/game/characters/?id_perso=2731"
+      }
     }
   ],
   "wiki_candidates": [
@@ -233314,6 +233418,488 @@
       ],
       "url": "https://www.urban-rivals.com/game/characters/?id_perso=2074",
       "collected_at": "2026-11-22T16:56:26.925Z"
+    },
+    {
+      "descriptions": [
+        {
+          "description": "The “Copy: Ability” ability is replaced by the opponent's Ability. Leader and Genesis abilities cannot be copied. This effect activates if the opposing card is not opposite Maelstrom.",
+          "kind": "Ability",
+          "title": "Asymmetry: Copy: Opp. Ability"
+        },
+        {
+          "description": "The “Copy: Ability” ability is replaced by the opponent's Ability. Leader and Genesis abilities cannot be copied.",
+          "kind": "Ability",
+          "title": "Copy: Opp. Ability"
+        },
+        {
+          "description": "The opponent’s clan Bonus, if activated, is cancelled.",
+          "kind": "Clan Bonus",
+          "title": "Stop Opp. Bonus"
+        }
+      ],
+      "edition": "",
+      "levels": [
+        {
+          "ability": "Asymmetry: Copy: Opp. Ability",
+          "ability_unlock_level": null,
+          "bonus": "Stop Opp. Bonus",
+          "clan": "Piranas",
+          "damage": 1,
+          "level": 1,
+          "name": "Maelstrom",
+          "power": 8
+        },
+        {
+          "ability": "Asymmetry: Copy: Opp. Ability",
+          "ability_unlock_level": null,
+          "bonus": "Stop Opp. Bonus",
+          "clan": "Piranas",
+          "damage": 2,
+          "level": 2,
+          "name": "Maelstrom",
+          "power": 8
+        },
+        {
+          "ability": "Copy: Opp. Ability",
+          "ability_unlock_level": null,
+          "bonus": "Stop Opp. Bonus",
+          "clan": "Piranas",
+          "damage": 3,
+          "level": 3,
+          "name": "Maelstrom",
+          "power": 8
+        },
+        {
+          "ability": "Copy: Opp. Ability",
+          "ability_unlock_level": null,
+          "bonus": "Stop Opp. Bonus",
+          "clan": "Piranas",
+          "damage": 5,
+          "level": 4,
+          "name": "Maelstrom",
+          "power": 9
+        }
+      ],
+      "url": "https://www.urban-rivals.com/game/characters/?id_perso=2723",
+      "collected_at": "2026-12-24T01:10:00.000Z"
+    },
+    {
+      "descriptions": [
+        {
+          "description": "If Dark Walker wins the round, the player controlling Dark Walker will receive 2 Pillz at the beginning of the next round. The ability only activates if Dark Walker infiltrates Bangers, Freaks, GHEIST or La Junta.",
+          "kind": "Ability",
+          "title": "+2 Pillz"
+        },
+        {
+          "description": "If Dark Walker loses the fight, at the start of the next round the player controlling Dark Walker will receive 1/2 of the Pillz placed on Dark Walker, rounded down to the nearest unit, with a minimum of 1. The ability only activates if Dark Walker infiltrates Bangers, Freaks, GHEIST or La Junta.",
+          "kind": "Ability",
+          "title": "Defeat: Recover 1 Pillz Out Of 2"
+        },
+        {
+          "description": "Any modifier of the opposing character affecting power will be deactivated. This applies to power reductions AND increases. This effect is not a Stop Ability or a Stop Bonus. The ability only activates if Dark Walker infiltrates Bangers, Freaks, GHEIST or La Junta.",
+          "kind": "Ability",
+          "title": "Cancel Opp. Power Modif."
+        },
+        {
+          "description": "If only one other clan is present in the draw, the Oculus card is considered to be a card of that clan. If two other clans are present, the Oculus card will belong to the clan of the sole card, thus activating its bonus. If three other clans are present in the draw, or if you have more than one Oculus in your hand, the Infiltrated bonus has no effect.",
+          "kind": "Clan Bonus",
+          "title": "Infiltrated"
+        }
+      ],
+      "edition": "",
+      "levels": [
+        {
+          "ability": "+2 Pillz",
+          "ability_unlock_level": null,
+          "bonus": "Infiltrated",
+          "clan": "Oculus",
+          "damage": 4,
+          "level": 3,
+          "name": "Dark Walker",
+          "power": 7
+        },
+        {
+          "ability": "Defeat: Recover 1 Pillz Out Of 2",
+          "ability_unlock_level": null,
+          "bonus": "Infiltrated",
+          "clan": "Oculus",
+          "damage": 5,
+          "level": 4,
+          "name": "Dark Walker",
+          "power": 8
+        },
+        {
+          "ability": "Cancel Opp. Power Modif.",
+          "ability_unlock_level": null,
+          "bonus": "Infiltrated",
+          "clan": "Oculus",
+          "damage": 7,
+          "level": 5,
+          "name": "Dark Walker",
+          "power": 9
+        }
+      ],
+      "url": "https://www.urban-rivals.com/game/characters/?id_perso=2724",
+      "collected_at": "2026-12-24T01:10:00.000Z"
+    },
+    {
+      "descriptions": [
+        {
+          "description": "Dr Quartz's Attack points are increased by 13 points.",
+          "kind": "Ability",
+          "title": "Attack +13"
+        },
+        {
+          "description": "Dr Quartz's Attack points are increased by 15 points.",
+          "kind": "Ability",
+          "title": "Attack +15"
+        },
+        {
+          "description": "The Power of Tolvack is increased by 3 points. This effect only activates if the player of Tolvack played an Oculus or Tolvack character in the previous round.",
+          "kind": "Clan Bonus",
+          "title": "After : Power +3"
+        }
+      ],
+      "edition": "",
+      "levels": [
+        {
+          "ability": "Attack +13",
+          "ability_unlock_level": null,
+          "bonus": "After : Power +3",
+          "clan": "Tolvack",
+          "damage": 4,
+          "level": 2,
+          "name": "Dr Quartz",
+          "power": 5
+        },
+        {
+          "ability": "Attack +13",
+          "ability_unlock_level": null,
+          "bonus": "After : Power +3",
+          "clan": "Tolvack",
+          "damage": 5,
+          "level": 3,
+          "name": "Dr Quartz",
+          "power": 6
+        },
+        {
+          "ability": "Attack +15",
+          "ability_unlock_level": null,
+          "bonus": "After : Power +3",
+          "clan": "Tolvack",
+          "damage": 6,
+          "level": 4,
+          "name": "Dr Quartz",
+          "power": 6
+        }
+      ],
+      "url": "https://www.urban-rivals.com/game/characters/?id_perso=2725",
+      "collected_at": "2026-12-24T01:10:00.000Z"
+    },
+    {
+      "descriptions": [
+        {
+          "description": "When Ray Gunn is played second in the round, if Ray Gunn loses their fight, the Damage inflicted on Ray Gunn’s owner will be reduced by 3 points or up to a minimum of 1.",
+          "kind": "Ability",
+          "title": "Reprisal: -3 Opp Damage, Min 1"
+        },
+        {
+          "description": "When Ray Gunn is played second in the round, the Power of the opposing character is reduced by 3 points or up to a minimum of 1.",
+          "kind": "Ability",
+          "title": "Reprisal: -3 Opp Power, Min 1"
+        },
+        {
+          "description": "When Ray Gunn is played second in the round, the opponent’s Power and Damage are reduced by 4 points or up to a minimum of 0.",
+          "kind": "Ability",
+          "title": "Reprisal: -4 Opp Pow. & Dmg,min 0"
+        },
+        {
+          "description": "The Power and Damage of GhosTown are increased by 1. Careful: At night time, this effect will change!",
+          "kind": "Clan Bonus",
+          "title": "Day: Power And Damage + 1"
+        }
+      ],
+      "edition": "",
+      "levels": [
+        {
+          "ability": "Ability unlocked at",
+          "ability_unlock_level": 2,
+          "bonus": "Day: Power And Damage + 1",
+          "clan": "GhosTown",
+          "damage": 3,
+          "level": 1,
+          "name": "Ray Gunn",
+          "power": 3
+        },
+        {
+          "ability": "Reprisal: -3 Opp Damage, Min 1",
+          "ability_unlock_level": null,
+          "bonus": "Day: Power And Damage + 1",
+          "clan": "GhosTown",
+          "damage": 3,
+          "level": 2,
+          "name": "Ray Gunn",
+          "power": 6
+        },
+        {
+          "ability": "Reprisal: -3 Opp Power, Min 1",
+          "ability_unlock_level": null,
+          "bonus": "Day: Power And Damage + 1",
+          "clan": "GhosTown",
+          "damage": 5,
+          "level": 3,
+          "name": "Ray Gunn",
+          "power": 6
+        },
+        {
+          "ability": "Reprisal: -4 Opp Pow. & Dmg,min 0",
+          "ability_unlock_level": null,
+          "bonus": "Day: Power And Damage + 1",
+          "clan": "GhosTown",
+          "damage": 6,
+          "level": 4,
+          "name": "Ray Gunn",
+          "power": 8
+        }
+      ],
+      "url": "https://www.urban-rivals.com/game/characters/?id_perso=2726",
+      "collected_at": "2026-12-24T01:10:00.000Z"
+    },
+    {
+      "descriptions": [
+        {
+          "description": "If Circana loses their fight, the Damage inflicted on Circana’s owner will be reduced by 1 points or up to a minimum of 2. This effect is multiplied by the number of opponent's characters who belong to the same clan as the card you are fighting.",
+          "kind": "Ability",
+          "title": "Brawl: -1 Opp Damage, Min 2"
+        },
+        {
+          "description": "If Circana loses their fight, the Damage inflicted on Circana’s owner will be reduced by 1 points or up to a minimum of 1. This effect is multiplied by the number of opponent's characters who belong to the same clan as the card you are fighting.",
+          "kind": "Ability",
+          "title": "Brawl: -1 Opp Damage, Min 1"
+        },
+        {
+          "description": "If Circana loses their fight, the Damage inflicted on Circana’s owner will be reduced by 2 points or up to a minimum of 1. This effect is multiplied by the number of opponent's characters who belong to the same clan as the card you are fighting.",
+          "kind": "Ability",
+          "title": "Brawl: -2 Opp Damage, Min 1"
+        },
+        {
+          "description": "If the Zenith card wins the round, the player controlling the Zenith card will win 3 Life points at the end of the round. This effect applies only if the player has bet a number of Pillz strictly greater than 3 (including free Pillz and excluding Fury).",
+          "kind": "Clan Bonus",
+          "title": "Bet > 3 Pillz: +3 Life"
+        }
+      ],
+      "edition": "",
+      "levels": [
+        {
+          "ability": "Brawl: -1 Opp Damage, Min 2",
+          "ability_unlock_level": null,
+          "bonus": "Bet > 3 Pillz: +3 Life",
+          "clan": "Zenith",
+          "damage": 2,
+          "level": 2,
+          "name": "Circana",
+          "power": 7
+        },
+        {
+          "ability": "Brawl: -1 Opp Damage, Min 1",
+          "ability_unlock_level": null,
+          "bonus": "Bet > 3 Pillz: +3 Life",
+          "clan": "Zenith",
+          "damage": 4,
+          "level": 3,
+          "name": "Circana",
+          "power": 7
+        },
+        {
+          "ability": "Brawl: -2 Opp Damage, Min 1",
+          "ability_unlock_level": null,
+          "bonus": "Bet > 3 Pillz: +3 Life",
+          "clan": "Zenith",
+          "damage": 6,
+          "level": 4,
+          "name": "Circana",
+          "power": 8
+        }
+      ],
+      "url": "https://www.urban-rivals.com/game/characters/?id_perso=2727",
+      "collected_at": "2026-12-24T01:10:00.000Z"
+    },
+    {
+      "descriptions": [
+        {
+          "description": "When Miss Ysmereth is played second in the round, for each Damage inflicted by Miss Ysmereth to the opponent at the end of a round, the player controlling the character will win 1 Life points at the end of the round.",
+          "kind": "Ability",
+          "title": "Reprisal: +1 Life Per Damage"
+        },
+        {
+          "description": "When Miss Ysmereth is played second in the round, the opponent’s Attack points are reduced by 12 points or up to a minimum of 8.",
+          "kind": "Ability",
+          "title": "Reprisal: -12 Opp Attack, Min 8"
+        },
+        {
+          "description": "If Miss Ysmereth is played second in the round, any modifier of the opposing character affecting Damage and/or Power will be deactivated. This applies to Damage/Power reductions AND increases. This effect is not a Stop Ability or a Stop Bonus. This ability does not block the opponent's Fury.",
+          "kind": "Ability",
+          "title": "Reprisal: Cancel Opp Pow & Dam Mod"
+        },
+        {
+          "description": "If Komboka wins the fight, the player controlling Komboka will win 1 Life points + 1 Pillz at the end of the round.",
+          "kind": "Clan Bonus",
+          "title": "+1 Pillz And Life"
+        }
+      ],
+      "edition": "",
+      "levels": [
+        {
+          "ability": "Reprisal: +1 Life Per Damage",
+          "ability_unlock_level": null,
+          "bonus": "+1 Pillz And Life",
+          "clan": "Komboka",
+          "damage": 3,
+          "level": 3,
+          "name": "Miss Ysmereth",
+          "power": 9
+        },
+        {
+          "ability": "Reprisal: -12 Opp Attack, Min 8",
+          "ability_unlock_level": null,
+          "bonus": "+1 Pillz And Life",
+          "clan": "Komboka",
+          "damage": 4,
+          "level": 4,
+          "name": "Miss Ysmereth",
+          "power": 9
+        },
+        {
+          "ability": "Reprisal: Cancel Opp Pow & Dam Mod",
+          "ability_unlock_level": null,
+          "bonus": "+1 Pillz And Life",
+          "clan": "Komboka",
+          "damage": 8,
+          "level": 5,
+          "name": "Miss Ysmereth",
+          "power": 9
+        }
+      ],
+      "url": "https://www.urban-rivals.com/game/characters/?id_perso=2728",
+      "collected_at": "2026-12-24T01:10:00.000Z"
+    },
+    {
+      "descriptions": [
+        {
+          "description": "Zarduxxt’s Power is increased by 3 points. This effect applies only if the player has bet a number of Pillz strictly greater than 3 (including free Pillz and excluding Fury).",
+          "kind": "Ability",
+          "title": "Bet > 3 Pillz: Power +3"
+        },
+        {
+          "description": "The opponent’s Attack points are reduced by 12 points or up to a minimum of 3. This effect applies only if the player has bet a number of Pillz strictly greater than 3 (including free Pillz and excluding Fury).",
+          "kind": "Ability",
+          "title": "Bet > 3 Pillz: -12 Opp Attack, Min 3"
+        },
+        {
+          "description": "The opponent’s Power and Damage are reduced by 3 points or up to a minimum of 3. This effect applies only if the player has bet a number of Pillz strictly greater than 3 (including free Pillz and excluding Fury).",
+          "kind": "Ability",
+          "title": "Bet > 3 Pillz: -3 Opp. Pow. & Dam., Min 3"
+        },
+        {
+          "description": "The opponent’s Attack points are reduced by 8 points or up to a minimum of 3.",
+          "kind": "Clan Bonus",
+          "title": "-8 Opp Attack, Min 3"
+        }
+      ],
+      "edition": "",
+      "levels": [
+        {
+          "ability": "Bet > 3 Pillz: Power +3",
+          "ability_unlock_level": null,
+          "bonus": "-8 Opp Attack, Min 3",
+          "clan": "Sakrohm",
+          "damage": 5,
+          "level": 3,
+          "name": "Zarduxxt",
+          "power": 6
+        },
+        {
+          "ability": "Bet > 3 Pillz: -12 Opp Attack, Min 3",
+          "ability_unlock_level": null,
+          "bonus": "-8 Opp Attack, Min 3",
+          "clan": "Sakrohm",
+          "damage": 7,
+          "level": 4,
+          "name": "Zarduxxt",
+          "power": 6
+        },
+        {
+          "ability": "Bet > 3 Pillz: -3 Opp. Pow. & Dam., Min 3",
+          "ability_unlock_level": null,
+          "bonus": "-8 Opp Attack, Min 3",
+          "clan": "Sakrohm",
+          "damage": 7,
+          "level": 5,
+          "name": "Zarduxxt",
+          "power": 6
+        }
+      ],
+      "url": "https://www.urban-rivals.com/game/characters/?id_perso=2729",
+      "collected_at": "2026-12-24T01:10:00.000Z"
+    },
+    {
+      "descriptions": [
+        {
+          "description": "Any of your opponent's abilities or bonuses that alter Pillz and/or Life will be cancelled. This applies to reductions AND increases in Pillz / Life. This effect is not a Stop Ability or a Stop Bonus. The effects of your opponent’s poison, heal, regen, toxin, consume and dope abilities will be deactivated for the round.",
+          "kind": "Ability",
+          "title": "Cancel Opp. Pillz & Life Modif."
+        },
+        {
+          "description": "Any modifier of the opposing character affecting attack will be deactivated. This applies to attack reductions AND increases. This effect is not a Stop Ability or a Stop Bonus. Please note that the attack gained by your opponent through playing Pillz does not constitute a modification.",
+          "kind": "Ability",
+          "title": "Cancel Opp. Attack Modif."
+        },
+        {
+          "description": "Any modifier of the opposing character affecting power will be deactivated. This applies to power reductions AND increases. This effect is not a Stop Ability or a Stop Bonus.",
+          "kind": "Ability",
+          "title": "Cancel Opp. Power Modif."
+        },
+        {
+          "description": "If Jungo wins the round, the player controlling Jungo will win 2 Life points at the end of the round.",
+          "kind": "Clan Bonus",
+          "title": "+2 Life"
+        }
+      ],
+      "edition": "",
+      "levels": [
+        {
+          "ability": "Cancel Opp. Pillz & Life Modif.",
+          "ability_unlock_level": null,
+          "bonus": "+2 Life",
+          "clan": "Jungo",
+          "damage": 3,
+          "level": 3,
+          "name": "Blair",
+          "power": 9
+        },
+        {
+          "ability": "Cancel Opp. Attack Modif.",
+          "ability_unlock_level": null,
+          "bonus": "+2 Life",
+          "clan": "Jungo",
+          "damage": 4,
+          "level": 4,
+          "name": "Blair",
+          "power": 9
+        },
+        {
+          "ability": "Cancel Opp. Power Modif.",
+          "ability_unlock_level": null,
+          "bonus": "+2 Life",
+          "clan": "Jungo",
+          "damage": 8,
+          "level": 5,
+          "name": "Blair",
+          "power": 9
+        }
+      ],
+      "url": "https://www.urban-rivals.com/game/characters/?id_perso=2731",
+      "collected_at": "2026-12-24T01:10:00.000Z"
     }
   ],
   "conditional_bonuses": {

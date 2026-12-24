@@ -21,26 +21,25 @@ from .card_text import annotate
 # Cards the live game prints differently from the saved official pages:
 # (name, level) -> what changed. An old version with other stats stays known,
 # for recorded matches from before the change.
-LIVE_CHANGES = {
-    ("Dark Kalaa", 2): {"ability": "Defeat: Regen 1, Max 12"},                    # video, 12/25
+LIVE_CHANGES = {        # all confirmed on the official card pages, 23 Dec 2026
     ("Dunkelstern", 3): {"damage": 4, "ability": "Repris.: Toxin 1, Min 3"},      # live, 10 Dec 2026
+    ("Dunkelstern", 4): {"ability": "Repris.: Consume 1, Min 1"},                 # (was Min 4)
     ("Dark Estalt", 2): {"power": 7, "damage": 2},                                # iClintz, 21 Dec 2026
     ("Dark Estalt", 3): {"power": 7, "damage": 4},                                # live, 21 Dec 2026
     ("Scylla Cr", 2): {"ability": "Equalizer: -1 Opp Damage, Min 3"},             # live, 23 Dec 2026 (was Min 2)
+    ("Scylla Cr", 3): {"ability": "Equalizer: -1 Opp Damage, Min 3"},             # (was Min 2)
     ("ED-O", 3): {"power": 7},                                                    # live, 23 Dec 2026 (was 8)
+    ("ED-O", 4): {"power": 7},                                                    # (was 8)
     ("Sigma Cr", 2): {"power": 8, "ability": "Poison 2, Min 4", "ability_unlock_level": 2},   # live, 23 Dec 2026 (was 6/1, no ability)
+    ("Gregor Ld", 3): {"ability": "Asymmetry: Cancel Opp. Power Mod."},           # (was Protection: Power)
     ("Gregor Ld", 4): {"ability": "Asymmetry: Cancel Opp. Power Mod."},           # live, 23 Dec 2026 (was Protection: Power)
 }
 
-# Cards newer than the saved official pages (which end at 12 Nov 2026), one
-# level each, exactly as printed on a live board. Their other levels are
+# Cards newer than the saved official pages (which end at number 2731, 21 Dec
+# 2026), one level each, exactly as printed on a live board: dicts of name,
+# clan, level, power, damage, ability and bonus. Their other levels are
 # unknown: such a card is then played on its printed numbers alone.
-LIVE_CARDS = (
-    {"name": "Miss Ysmereth", "clan": "Komboka", "level": 3, "power": 9, "damage": 3,       # 23 Dec 2026
-     "ability": "Reprisal: +1 Life Per Damage", "bonus": "+1 Pillz And Life"},
-    {"name": "BLAIR", "clan": "Jungo", "level": 3, "power": 9, "damage": 3,                 # 23 Dec 2026
-     "ability": "Cancel Opp. Pillz & Life Modif.", "bonus": "+2 Life"},
-)
+LIVE_CARDS = ()
 
 
 def _normalize(text: str) -> str:
