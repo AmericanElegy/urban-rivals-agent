@@ -1232,6 +1232,13 @@ class BottomRoundTests(unittest.TestCase):
         self.assertEqual(catalog.resolve("Dark Kalaa", 2, 6, 3).card.ability[0].stat, "heal")
         self.assertEqual(catalog.resolve("Dunkelstern", 3, 8, 4).card.ability[0].minimum, 3)
         self.assertEqual(catalog.resolve("Dunkelstern", 3).damage, 4)
+        for name, stars, power, damage, stat, amount, condition in (
+                ("Oxen", 2, 7, 2, "life", -3, "always"), ("Leone Cr", 4, 6, 7, "stop_ability", 0, "reprisal"),
+                ("Shinobi", 4, 7, 6, "stop_ability", 0, "revenge"), ("Allie", 3, 7, 5, "copy_ability", 0, "revenge"),
+                ("ED-O", 4, 7, 5, "power", -3, "asymmetry"), ("Sigma Cr", 2, 8, 1, "poison", -2, "always")):
+            card = catalog.resolve(name, stars, power, damage).card
+            effect = card.ability[0]
+            self.assertEqual((card.stars, effect.stat, effect.amount, effect.condition), (stars, stat, amount, condition), name)
         # Matches recorded before the change keep the card they were played with.
         self.assertEqual(catalog.resolve("Dunkelstern", 3, 8, 3).card.ability[0].minimum, 1)
         self.assertEqual((catalog.resolve("Dark Estalt", 3).power, catalog.resolve("Dark Estalt", 3).damage), (7, 4))

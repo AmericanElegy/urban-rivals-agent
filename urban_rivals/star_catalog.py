@@ -33,6 +33,14 @@ LIVE_CHANGES = {        # all confirmed on the official card pages, 23 Dec 2026
     ("Sigma Cr", 2): {"power": 8, "ability": "Poison 2, Min 4", "ability_unlock_level": 2},   # live, 23 Dec 2026 (was 6/1, no ability)
     ("Gregor Ld", 3): {"ability": "Asymmetry: Cancel Opp. Power Mod."},           # (was Protection: Power)
     ("Gregor Ld", 4): {"ability": "Asymmetry: Cancel Opp. Power Mod."},           # live, 23 Dec 2026 (was Protection: Power)
+    # Official pages of the 306 cards met live in Dec 2026, re-read on 23 Dec:
+    ("Oxen", 2): {"power": 7, "damage": 2, "ability": "-3 Opp. Life Min 5", "ability_unlock_level": 2},     # (was 5/3, no ability)
+    ("Leone Cr", 4): {"power": 6, "damage": 7, "ability": "Reprisal: Stop Opp. Ability"},   # (was 7/6, Confidence)
+    ("Shinobi", 4): {"ability": "Revenge: Stop Opp. Ability"},                    # (was Confidence)
+    ("Allie", 3): {"power": 7, "damage": 5, "ability": "Revenge: Copy: Opp. Ability", "ability_unlock_level": 3},   # (was 4/3, no ability)
+    ("Talhia", 3): {"ability": "Dope 3, Max. 3"},                                 # (was Max. 4)
+    ("Talhia", 4): {"ability": "Dope 3, Max. 3"},                                 # (was Max. 4)
+    ("Dark Carlos", 1): {"ability": "Equalizer: Attack +3"},                      # (was +2)
 }
 
 # Cards newer than the saved official pages (which end at number 2731, 21 Dec
