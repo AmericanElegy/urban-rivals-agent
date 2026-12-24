@@ -146,6 +146,27 @@ def keep_watching(output,session,image,result,data,run_id,received):
     session._reported=ended
 
 
+def warm_up(ocr):
+    """One read through both text models: a server's first cost it 0.7 s more."""
+    from PIL import Image, ImageDraw
+    image=Image.new("RGB",(640,360))
+    ImageDraw.Draw(image).text((40,40),"ROUND 1 / 4",fill="white",font_size=40)
+    ocr.text(image,(0,0,1,1))
+    ocr.number(image,(0,0,1,1),fallback=False)
+
+
+def play_first():
+    """A notch above normal priority: with the game keeping the processor busy
+    a first board took a third longer (23 Dec 2026). Not "high", which gained nothing more."""
+    import sys
+    if sys.platform!="win32":
+        return
+    import ctypes
+    kernel=ctypes.windll.kernel32
+    kernel.GetCurrentProcess.restype=ctypes.c_void_p
+    kernel.SetPriorityClass(ctypes.c_void_p(kernel.GetCurrentProcess()),0x8000)     # ABOVE_NORMAL
+
+
 def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factory=VisionSession,reuse_token=False):
     if host!="127.0.0.1":
         raise ValueError("Bridge must bind to 127.0.0.1")
@@ -174,9 +195,16 @@ def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factor
     if session_factory is VisionSession:
         from .vision import LocalOCR, Catalog
         from PIL import Image
-        shared_ocr=LocalOCR()
-        shared_ocr.text(Image.new("RGB",(640,360)),(0,0,1,1))
+        # Four threads and the priority below: a first board took 2.0 s instead
+        # of 3.8 with 10 of 12 processor threads busy, 2.1 for 2.6 with none.
+        shared_ocr=LocalOCR(threads=4)
+        warm_up(shared_ocr)
+        play_first()
         shared_catalog=Catalog(allow_star_fallback=True)
+
+    def frame_waiting():
+        import select
+        return bool(select.select([server.socket],[],[],0)[0])
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):
@@ -340,6 +368,8 @@ def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factor
                     self.send(200,result)
                     try:
                         keep_watching(output,session,image,result,data,run_id,received)
+                        if result["status"].startswith("Waiting") and hasattr(session,"look_ahead"):
+                            session.look_ahead(image,frame_waiting)
                     except Exception:
                         pass
                     return

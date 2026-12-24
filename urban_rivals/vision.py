@@ -101,7 +101,9 @@ class _RememberedOCR:
 
 
 class LocalOCR:
-    def __init__(self):
+    def __init__(self,threads=2):
+        """threads: per text model. The live server takes 4 (see bridge.py);
+        jobs that run several at once keep 2."""
         import os
         from rapidocr_onnxruntime import RapidOCR
         # UR_OCR_CUDA=1 runs the OCR models on an NVIDIA GPU (needs the
@@ -115,7 +117,8 @@ class LocalOCR:
             # onnxruntime 1.32 warns that no plugin CUDA device was found
             # even though the built-in CUDA provider is used; hide warnings.
             onnxruntime.set_default_logger_severity(3)
-        self.model = _RememberedOCR(RapidOCR(det_use_cuda=cuda, cls_use_cuda=cuda, rec_use_cuda=cuda, intra_op_num_threads=2, inter_op_num_threads=1, det_limit_type="min", det_limit_side_len=192))
+        self.side_by_side=2 if threads>2 else 6      # reads at once in _read_ahead
+        self.model = _RememberedOCR(RapidOCR(det_use_cuda=cuda, cls_use_cuda=cuda, rec_use_cuda=cuda, intra_op_num_threads=threads, inter_op_num_threads=1, det_limit_type="min", det_limit_side_len=192))
 
     def text(self, image, box, minimum=.85, first_line=False, detail=False):
         import numpy as np
@@ -616,13 +619,20 @@ class CanvasReader:
                 widths.append(found[0])
         seen=getattr(self,"_zoom_seen",None)
         zoom=seen[1] if seen and seen[0]==source.size else 1.0
-        if len(widths)==2 and max(widths)<=1.2*min(widths):
+        self._hearts_shown=len(widths)==2 and max(widths)<=1.2*min(widths)
+        if self._hearts_shown:
             zoom=max(widths)/full
             if abs(zoom-1)<=.07:
                 zoom=1.0
             self._zoom_seen=(source.size,zoom)
         self._zoom_cache=(image,zoom)
         return zoom
+
+    def match_hud(self,image):
+        """Both players' life hearts stand where the browser client draws them:
+        a match is on, whatever the banner says."""
+        self._hud_zoom(image)
+        return self._hearts_shown
 
     def _hud_at_reading_size(self,image,zoom):
         """The frame with its HUD corners (theirs top left, the clock top
@@ -1517,7 +1527,7 @@ class CanvasReader:
                 pass            # board() meets the same trouble, and reports it
         boxes=[self.stat_box(x,row[2]+(self.DAMAGE_RISE if side and damage else 0),damage)
                for side,row in enumerate(self.CARD_ROWS) for x in self.CENTERS for damage in (False,True)]
-        with ThreadPoolExecutor(6) as pool:
+        with ThreadPoolExecutor(getattr(self.ocr,"side_by_side",6)) as pool:
             list(pool.map(read,boxes))
 
     def board(self,image,previous=None,submitted=None,allow_mid_match=False):
@@ -2251,7 +2261,7 @@ class VisionSession:
         self.state=self.submitted=None
         self._finished=False
         self._last_recommendation=None
-        self._unread=0
+        self._unread=self._looked=0
         self.reader.round_seen=None
         self.board_candidate=self.board_candidate_at=None
         if hasattr(self.reader,"initial_hand"):
@@ -2332,6 +2342,23 @@ class VisionSession:
             return {**res,"recommendation":advice}
         return {**res,"clear":True} if getattr(self,"_last_recommendation",None) is not None else res
 
+    def look_ahead(self,image,busy=lambda: False):
+        """Advisor, once a waiting frame is answered: the cards are often dealt
+        seconds before the first YOUR TURN, so read them now. Only the OCR's
+        memory keeps anything of it: board() reads the real frame as always,
+        and finds the unchanged parts already read. Stops when `busy()`."""
+        if (not self.advisor or self.execute or self.state is not None or self.phase!="board"
+                or getattr(self,"_looked",0)>=2 or getattr(self.reader,"initial_hand",None) is not None
+                or not hasattr(self.reader,"look_ahead")):
+            return False
+        began=time.monotonic()
+        done=self.reader.look_ahead(image,busy)
+        # Two whole looks a match, or 8 s of cut-short ones: those still fill
+        # the memory, but nothing new after five or so, and the opponent may
+        # think for a minute and a half.
+        self._looked=getattr(self,"_looked",0)+(1 if done else (time.monotonic()-began)/4)
+        return done
+
     WARN_AFTER=3
 
     def _unreadable(self,error):
@@ -2399,7 +2426,7 @@ class VisionSession:
                 # match instead of ending the run (no requeue either way).
                 if self.state is not None:
                     self._next_match()
-                self._unread=0
+                self._unread=self._looked=0
                 self.reader.round_seen=None
                 return {"status":"Advisor: match ended; waiting for the next match","action":None,"clear":True}
             return {"status":"Match ended; no automatic requeue", "stop":True}

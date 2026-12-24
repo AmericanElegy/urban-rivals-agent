@@ -157,6 +157,16 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
 - `round_seen` is only set from a printed round number, never a guessed one; otherwise a hidden "ROUND n" takes good advice down.
 - Rounds 2-4 were added to `matches.jsonl` from the replay (`local/vod-tools/rerecord_1223_big_window.py`).
 
+### Faster first suggestion (23 Dec, late)
+
+The user flagged 21:20:18 because the suggestion came slowly: the match's first two frames took 5.5 s and 9 s to read (first boards that day: median 4.6 s).
+
+- Until a run had read its first board, each frame was searched twice for the older bottom-round layout (2 s idle, 4-5 s live). Not any more once both hearts of the current client are seen; menus are searched one frame in three.
+- The cards are dealt seconds before the first YOUR TURN. After a "Waiting" answer the bridge reads them ahead (`look_ahead`), for the OCR's memory only, and stops when the next frame is waiting (at most two whole looks a match, or 8 s of cut-short ones).
+- The live server uses 4 threads per text model and runs a notch above normal priority. Batch jobs and tests keep 2 threads.
+- Measured on a real server on a spare port, opening of the 21:19 match, 10 of 12 processor threads kept busy: 12.2 s of reading before, 3.3 s now, same advice. **Not confirmed live yet:** compare `read` in `local/advisor-frames/readings.jsonl`.
+- A replay or bridge check of advice must run from the main folder (the networks are there): from `ur-dev` it falls back to simulations, slower and with other advice.
+
 ## Next steps
 0. **New model, trained on realistic hands: finished 2026-12-13, tied, not live.** Over 3,993 fresh deals it scored 50.0% (+-1.0) against the live model; against human-style play it scored 76.6% and the live model 78.1% (+-1.4 each, 1,495 deals). `real-check` on the same 6,274 real moves was mixed: same card 51.9% vs 52.6% for the live model, average bid gap 1.80 vs 1.78, rounds won when its card was played 53.0% vs 52.3%. So realistic hands did not lift it either; don't repeat this run without changing the model or its inputs. Files in `local/realhands/` (`bigduel.log`, `real-check-live.json`, `real-check-new.json`).
    - **Heavy jobs pause while the user plays:** start them with `python local/vod-tools/yield_to_play.py <command>`. The training ran during live matches and readings came every 3-4 s instead of about 2 (12 matches, none with all four rounds recorded).

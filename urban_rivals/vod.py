@@ -2110,6 +2110,38 @@ def table(rows) -> str:
     return "\n".join(lines)
 
 
+class _Busy(Exception):
+    """A new frame is waiting: stop reading ahead."""
+
+
+class _LookAhead(CanvasReader):
+    """Reads a frame as if it were the first board. Its answers are not used."""
+
+    GREY_PLAYED = True
+
+    def __init__(self, ocr, catalog, busy):
+        import copy
+        ocr = copy.copy(ocr)            # the same models and memory
+        for name in ("detect", "number"):
+            if hasattr(ocr, name):
+                setattr(ocr, name, self._unless(busy, getattr(ocr, name)))
+        super().__init__(ocr, catalog)
+
+    @staticmethod
+    def _unless(busy, read):
+        def checked(*args, **kwargs):
+            if busy():
+                raise _Busy
+            return read(*args, **kwargs)
+        return checked
+
+    def banner(self, image):
+        return "ROUND 1/4 YOUR TURN"
+
+    def turn_seconds(self, image):
+        return 60
+
+
 class AdvisorReader(CanvasReader):
     """Live Advisor reader for whole-window captures (the bridge's 1318x744
     image) that also reads the 2025-26 layout: "ROUND n" box bottom left,
@@ -2133,6 +2165,8 @@ class AdvisorReader(CanvasReader):
         self._misses = 0
         self.capture = None       # full-size capture of the frame, set by the bridge
         self._frame_size = None
+        self._searched = (None, None)     # the last frame searched for a layout, and what was found
+        self._unfound = 0
 
     @staticmethod
     def _bgr(image):
@@ -2147,6 +2181,11 @@ class AdvisorReader(CanvasReader):
         if self.layout is None and super().round_scene(image):
             self.layout = "reference"
             return None
+        if self.layout is None and self.match_hud(image):
+            # The browser client between turns. Searching its whole window for
+            # the older layout took 2 s, twice a frame (4-9 s in a live match,
+            # 23 Dec 2026), and the first board had to wait for it.
+            return None
         source = image
         capture = self.capture
         if (capture is not None and capture.width >= image.width
@@ -2157,7 +2196,12 @@ class AdvisorReader(CanvasReader):
             self.geometry = None
         self._frame_size = frame.shape[:2]
         if self.geometry is None:
-            geometry = locate_canvas(frame, self.ocr)
+            if self._searched[0] is not image:
+                # Menus: search one frame in three.
+                skip = self.layout is None and self._unfound % 3 != 0
+                self._searched = (image, None if skip else locate_canvas(frame, self.ocr))
+                self._unfound = 0 if self._searched[1] is not None else self._unfound + 1
+            geometry = self._searched[1]
             if geometry is None:
                 return None
             self.modern.frame = frame
@@ -2197,6 +2241,21 @@ class AdvisorReader(CanvasReader):
         else:
             self._misses = 0
         return board
+
+    def look_ahead(self, image, busy=lambda: False):
+        """Read a dealt board before its YOUR TURN shows, for the OCR's memory
+        only (see VisionSession.look_ahead). True when all of it was read."""
+        if self.layout == "bottom" or not self.match_hud(image):
+            return False
+        reader = _LookAhead(self.ocr, self.catalog, busy)
+        reader.capture = self.capture
+        for name in ("hud_scale", "_zoom_seen"):
+            if hasattr(self, name):
+                setattr(reader, name, getattr(self, name))
+        try:
+            return reader.board(image, allow_mid_match=True) is not None
+        except (_Busy, RecognitionError, ValueError):
+            return False
 
     def _miss(self):
         self._misses += 1
