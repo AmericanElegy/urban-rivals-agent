@@ -139,7 +139,7 @@ On 150 real openings the exact solution beat the network's shown move by +0.49 (
 
 ## Habits of real opponents (first look, 2026-12-24; the study is still to do)
 - **EFC is the user's goal**, tournaments a distant second.
-- In the user's own EFC matches, opponents who play first bet 0 pillz in 50% (+-9) of 105 rounds (79 matches). **This is not an EFC habit in general:** most video rows are EFC too (their `mode` says `vod`; the source title says EFC), and there it is 25-29% for every video maker. So it is a reading error, the players at the user's rank, or a reaction to the deck. Answering is 27%, like the videos.
+- In the user's own EFC matches, opponents who play first bet 0 pillz in 48% (+-9) of 118 rounds (with the rounds the live run had missed). **This is not an EFC habit in general:** most video rows are EFC too (their `mode` says `vod`; the source title says EFC), and there it is 25-29% for every video maker. So it is a reading error (not a matter of missing rows), the players at the user's rank, or a reaction to the deck. Answering is 27%, like the videos.
 - 4-star openers get 0 pillz in 24% when leading, 3% when answering. Cards without an active bonus and cards with a Stop get 0 no more often than others.
 
 ## First session on the new planner (2026-12-23, 15:21-16:31)
@@ -184,6 +184,15 @@ The user flagged 21:20:18 because the suggestion came slowly: the match's first 
 - The live server uses 4 threads per text model and runs a notch above normal priority. Batch jobs and tests keep 2 threads.
 - Measured on a real server on a spare port, opening of the 21:19 match, 10 of 12 processor threads kept busy: 12.2 s of reading before, 3.3 s now, same advice. **Confirmed live on 24 Dec:** the first advice of a match was read in 2.8 s (median; 1.5-4.8), against 4.6 s and 6-9 s the day before.
 - A replay or bridge check of advice must run from the main folder (the networks are there): from `ur-dev` it falls back to simulations, slower and with other advice.
+
+## Missed rounds (2026-12-24)
+Of 48 gaps in the logged matches of 23 and 24 Dec, 45 are now read from the saved frames or were no fault. **Not seen live yet.** Tests: `test_clash_strip.py`, `test_missed_rounds.py`.
+- **The clash ("VS") screen shows both bids** as strips of capsules, one of them the free pill. `clash_strip.py` counts them; it settles round-4 bids and open round-3 ones (marked `clash_read`). It costs about 15 ms on frames without a board, up to 1.5 s around a clash in rounds 1-2: watch the first live matches for that.
+- **The night clock was not read live** in 88 of 140 rounds (moon of 185 pixels, limit 180), so Night/Day cards were advised without it. Replays of the saved JPEGs hid this.
+- "BATTLE LOG" beside a name starting with "In" spelled "login": the run stopped as if signed out, twice, losing round 4 and the result.
+- Draws and matches the opponent left (`left`) now have a result row; their last round is read from the OPPONENT'S TURN board. Our lifted card no longer makes a false round 4. "OZZY" got no advice for 17 s (faint title).
+- Bids found as the only fit are marked `bid_inferred`. Still open: their round-4 bid in 127b40 and fa4a76; a frame about half a second after "VS" would catch most such cases.
+- `matches.jsonl` was completed from these replays (`local/vod-tools/rerecord_1224.py`, backup `matches.before-rerecord-1224.jsonl`): 21 rounds new, 22 filled in, the clock corrected on 66, two wrong bids. 3,249 rounds replay.
 
 ## Next steps
 0. **New model, trained on realistic hands: finished 2026-12-13, tied, not live.** Over 3,993 fresh deals it scored 50.0% (+-1.0) against the live model; against human-style play it scored 76.6% and the live model 78.1% (+-1.4 each, 1,495 deals). `real-check` on the same 6,274 real moves was mixed: same card 51.9% vs 52.6% for the live model, average bid gap 1.80 vs 1.78, rounds won when its card was played 53.0% vs 52.3%. So realistic hands did not lift it either; don't repeat this run without changing the model or its inputs. Files in `local/realhands/` (`bigduel.log`, `real-check-live.json`, `real-check-new.json`).

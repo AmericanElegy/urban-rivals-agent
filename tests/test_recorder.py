@@ -112,6 +112,19 @@ class RecorderTests(unittest.TestCase):
         self.assertNotIn("bid_inferred", ours)
         self.assertNotIn("bid_inferred", read)
 
+    def test_bids_the_board_reader_worked_out_are_marked(self):
+        after = resolve(START, Move(0, 3), Move(2, 5))
+        spent = ((3, None, None, None), (None, None, 5, None))
+        with tempfile.TemporaryDirectory() as d:
+            rec = MatchRecorder(Path(d) / "m.jsonl")
+            one = rec.round("m1", "vod", START, after, spent, inferred=(1,))
+            both = rec.round("m2", "vod", START, after, spent, inferred=(0, 1))
+            # A label that contradicts the only fit: that bid stays unread.
+            doubted = rec.round("m3", "vod", START, after, ((3, None, None, None), (None,) * 4), unread=(1,))
+        self.assertEqual((one["pillz"], one["bid_inferred"], both["bid_inferred"]), ([3, 5], 1, [0, 1]))
+        self.assertEqual((doubted["pillz"], doubted["after"][1]["pillz"]), ([3, None], after.players[1].pillz))
+        self.assertNotIn("bid_inferred", doubted)
+
     def test_confusable_digit_corrected_when_one_swap_replays(self):
         # A starting "12" read "17" (seen on video): only 7->2 replays the round.
         after = resolve(START, Move(0, 0), Move(3, 5))                   # they win: life stays 12

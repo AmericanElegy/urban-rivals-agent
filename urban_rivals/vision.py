@@ -1,4 +1,5 @@
 """Local OCR of a cropped Unity canvas. No game API or cloud model is used."""
+import difflib
 from dataclasses import dataclass, replace
 from pathlib import Path
 import json
@@ -42,6 +43,16 @@ def normalize(text):
 
 # A played card whose pillz bid is not drawn on it (see CanvasReader.grey_card).
 UNREAD_SPEND=-1
+
+
+# "ROUND 2/4" on the banner; its slash is also read as a one ("ROUND214", live,
+# 23 Dec 2026: a complete board skipped).
+ROUND_SHOWN=re.compile(r"ROUND\s*([1-4])\s*[/|1lI]\s*4",re.I)
+
+
+def opponents_turn(banner):
+    """"OPPONENT'S TURN" on the banner, also read "0PP0NENT'STURN" (live, 23 Dec 2026)."""
+    return "pponents" in normalize(banner).replace("0","o")
 
 
 class RecognitionError(ValueError):
@@ -496,6 +507,10 @@ class Board:
     observed_card: int | None
     seconds_left: int
     spent: tuple[tuple[int | None, ...], ...]
+    # Sides whose bid of the round just played no label gave: worked out as the
+    # only one that fits, or left unread because its label contradicts that.
+    inferred: tuple[int, ...] = ()
+    doubtful: tuple[int, ...] = ()
 
 
 class CanvasReader:
@@ -974,7 +989,7 @@ class CanvasReader:
         """A phase hint only: board() must still verify the complete state."""
         banner=self.banner(image)
         self._last_banner=(id(image),banner)
-        return bool(re.search(r"ROUND\s*[1-4]\s*[/|]\s*4",banner,re.I)
+        return bool(ROUND_SHOWN.search(banner)
                     and "yourturn" in normalize(banner))
 
     def title(self,image,box,minimum=.8):
@@ -989,6 +1004,34 @@ class CanvasReader:
             if raised:
                 return raised
         return self.title(image,(x-.055,y-.02,x+.065,y+.08),minimum)
+
+    def raised_names(self,image,hand,used):
+        """Which of the opponent's cards (not in `used`) stand raised, by the
+        title above the others'. One wide look missed Tortuga's and Ursula's
+        (live, 23 Dec 2026), so each column is read as well."""
+        wide=normalize(self.text(image,(.1,.065,.97,.125),.5))
+        found=set()
+        for i,x in enumerate(self.CENTERS):
+            if i in used:
+                continue
+            name=normalize(hand[i].name)
+            if name in wide or name in normalize(self.precise_text(image,(x-.07,.075,x+.085,.115),.5)):
+                found.add(i)
+        return found
+
+    def clash_cards(self,image,hands,used):
+        """(ours, theirs): the two cards on the clash screen, theirs large at
+        the left and ours at the right. None unless both titles name a card
+        still to be played (then it is no other screen)."""
+        found=[]
+        for side,box in ((1,(.135,.17,.305,.23)),(0,(.75,.335,.91,.395))):
+            title=normalize(self.text(image,box,.6))
+            named=[i for i,c in enumerate(hands[side]) if i not in used[side] and title
+                   and difflib.SequenceMatcher(None,normalize(c.name),title).ratio()>=.8]
+            if len(named)!=1:
+                return None
+            found.append(named[0])
+        return found[1],found[0]
 
     def raised_title(self,image,x,minimum=.8):
         if not self.raised_marker(image,x):
@@ -1102,22 +1145,41 @@ class CanvasReader:
         pink=(((hue<6)|(hue>=150))&(sat>120)&(val>100)).sum()*(1318/w)**2
         return not (violet>=133 and pink>=60 and CanvasReader.printed_lead(None,image,x,side) is None)
 
+    def _at_full_size(self,image):
+        full=getattr(self,"capture",None)
+        if (full is not None and full.width>image.width
+                and abs(full.width/full.height-image.width/image.height)<.02):
+            return full
+        return image
+
+    def _bet_window(self,image,x,side):
+        """The pixels around a played card's bet, as bet_label takes them."""
+        import numpy as np
+        from PIL import Image
+        image=self._at_full_size(image)
+        w,h=image.size
+        y=.695 if side==0 else .245
+        part=image.crop((round((x-46/1318)*w),round((y-15/744)*h),round((x+50/1318)*w),round((y+40/744)*h)))
+        return np.array(part.convert("RGB").resize((96,55),Image.LANCZOS))
+
+    def leaning_bet(self,image,x,side):
+        """The likeliest bet on a label printed_bet() leaves unread, for board()
+        to hold against the life and pillz; None without one."""
+        from .bet_label import leaning
+        count=leaning(self._bet_window(image,x,side))
+        return None if count is None else count-1
+
     def printed_bet(self,image,x,side):
         """The bet on a greyed card's label, "x6 / ROUND 1" (six with the free
         pill), which the game shows since 13 Dec 2026. None when unsure."""
         from PIL import Image
-        full=getattr(self,"capture",None)
-        if (full is not None and full.width>image.width
-                and abs(full.width/full.height-image.width/image.height)<.02):
-            image=full
-        w,h=image.size
-        y=.695 if side==0 else .245
         # Compared with pictures of the digits first: text OCR misses most
         # labels at 1318 wide (23 Dec 2026).
-        import numpy as np
         from .bet_label import read as read_label
-        part=image.crop((round((x-46/1318)*w),round((y-15/744)*h),round((x+50/1318)*w),round((y+40/744)*h)))
-        count=read_label(np.array(part.convert("RGB").resize((96,55),Image.LANCZOS)))
+        count=read_label(self._bet_window(image,x,side))
+        image=self._at_full_size(image)
+        w,h=image.size
+        y=.695 if side==0 else .245
         if count is not None:
             return count-1
         crop=image.crop((int((x-.034)*w),int((y-.02)*h),int((x+.036)*w),int((y+.05)*h)))
@@ -1171,10 +1233,12 @@ class CanvasReader:
             bid=self.printed_bet(image,x,side)
             if bid is not None:
                 return bid
-            if self.played_marker(image,x,side):
+            from .bet_label import capsule
+            if self.played_marker(image,x,side) and capsule(self._bet_window(image,x,side)) is not None:
                 # Bar and capsule show, only the number is not read (Omicron,
                 # live 23 Dec 2026, among coloured scenery). The two together
-                # were on none of 1,326 cards in hand.
+                # were on none of 1,326 cards in hand; a shimmer over Aviria
+                # Ld's foil had the capsule's colours, not its shape.
                 return UNREAD_SPEND
         if not self.played_marker(image,x,side):
             return None
@@ -1364,7 +1428,10 @@ class CanvasReader:
         for i in range(1,count):
             x,y,cw,ch,area=stats[i]
             if not (15*unit<=cw<=23*unit and 18*unit<=ch<=26*unit
-                    and 80*unit*unit<=area<=180*unit*unit):
+                    and 80*unit*unit<=area<=215*unit*unit):
+                # 185 on a live frame at 1319 wide, but 170 to 180 on its saved
+                # JPEG: with a limit of 180 the clock was unread in 88 of 140
+                # live rounds of 23 and 24 Dec 2026, and in no replay.
                 continue
             pad=max(2,int(round(5*unit)))
             around=p[max(0,y-pad):y+ch+pad,max(0,x-pad):x+cw+pad]
@@ -1548,8 +1615,8 @@ class CanvasReader:
             # and once they choose our stake panel opens at once (one card
             # left), so no YOUR TURN board follows (live, 21 Dec 2026). When
             # the lead is ours, the banner follows our own bet: no board.
-            shown=re.search(r"ROUND\s*4\s*[/|]\s*4",banner,re.I)
-            if not ("opponentsturn" in normalize(banner) and shown and allow_mid_match
+            shown=ROUND_SHOWN.search(banner)
+            if not (opponents_turn(banner) and shown and shown[1]=="4" and allow_mid_match
                     and previous is not None and previous.round==3
                     and not getattr(self,"_opponent_to_lead",False)):
                 return None
@@ -1564,7 +1631,7 @@ class CanvasReader:
                 raise
             finally:
                 self._opponent_to_lead=False
-        match=re.search(r"ROUND\s*(\d)\s*[/|]\s*4",banner,re.I)
+        match=ROUND_SHOWN.search(banner)
         if not match and allow_mid_match:
             # Recordings: a card edge clips the word ("RO4/4 YOURTURN 01:00").
             match=re.search(r"\bR[A-Z]{0,4}\s*(\d)\s*[/|]\s*4",banner,re.I)
@@ -1696,6 +1763,18 @@ class CanvasReader:
                         if stars is None and (power is None or damage is None):
                             raise RecognitionError("Evolution stars could not be counted")
                         evo=self.catalog.star_catalog.resolve(text,stars=stars,power=power,damage=damage)
+                        if (self.GREY_PLAYED and evo is None and not text.strip()
+                                and power is not None and damage is not None):
+                            # "OZZY" scored too low at every look: round 1 went
+                            # without advice (live, 24 Dec 2026). A faint title
+                            # will do when it spells a card with these numbers.
+                            for picture in (self._at_full_size(image),image):
+                                faint=self.title(picture,(x-.055,name_y-.02,x+.065,name_y+.08),.3)
+                                named=self.catalog.star_catalog.resolve(faint,stars=stars,power=power,damage=damage) if faint.strip() else None
+                                if (named is not None and named.norm_name==normalize(faint)
+                                        and (named.power,named.damage)==(power,damage)):
+                                    text,evo=faint,named
+                                    break
                         if (self.GREY_PLAYED and power is not None and damage is not None
                                 and (evo is None or (evo.power,evo.damage)!=(power,damage))):
                             # Live, 13 Dec 2026: a long club name covered
@@ -1786,6 +1865,7 @@ class CanvasReader:
         used=tuple(tuple(kept[i]+added[i]) for i in range(2))
         last=(None,None)
         running=((),())
+        inferred=doubtful=()
         leader=0
         observed=None
         # Set by VOD readers for an "OPPONENT'S TURN" board read before the
@@ -1820,6 +1900,14 @@ class CanvasReader:
                 observed=left[0]          # nothing else they could lead
         if before and len(went_first)==1 and previous.leader!=(0 if went_first=={True} else 1):
             previous=replace(previous,leader=1-previous.leader)
+        if (hidden_round and round_no==previous.round+1 and self.GREY_PLAYED
+                and life==tuple(p.life for p in previous.players) and pillz[1]==previous.players[1].pillz):
+            # Our card, lifted on its way to the stake panel, hides "ROUND n"
+            # and the card beside it, and their raised lead looks played too: a
+            # round 3 still open passed for round 4 (live, 24 Dec 2026: a row
+            # with no bids, and neither round recorded). Nothing has been paid
+            # or lost, so wait for a frame that prints its round.
+            return None
         if previous:
             new=[set(used[i])-set(previous.players[i].used) for i in range(2)]
             if round_no==previous.round:
@@ -1874,16 +1962,16 @@ class CanvasReader:
                             return tuple(b for b in (change,change-3) if 0<=b<=previous.players[side].pillz)
                         return range(previous.players[side].pillz+1)
                     return (spent[side][index],)
-                def fit(strict):
+                def fit(strict,only=None):
                     found=[]
-                    for our_index in cards(0):
+                    for our_index in cards(0) if only is None else only[:1]:
                         if allow_mid_match:
                             # The Advisor never clicks, so read what was actually
                             # played from our own dimmed card; Fury is inferred below.
                             ours=[Move(our_index,bid,fury) for bid in bids(0,our_index,strict) for fury in (False,True)]
                         else:
                             ours=[submitted]
-                        for op_index in cards(1):
+                        for op_index in cards(1) if only is None else only[1:]:
                             for our_move,fury,their_bid in ((m,f,b) for m in ours for f in (False,True) for b in bids(1,op_index,strict)):
                                 try:
                                     after=resolve(previous,our_move,Move(op_index,their_bid,fury))
@@ -1901,16 +1989,39 @@ class CanvasReader:
                     found=fit(True)
                     if not any(tuple(p.life for p in a.players)==life and tuple(p.pillz for p in a.players)==pillz for *_,a in found):
                         found=fit(False)
+                    if self.GREY_PLAYED:
+                        # The bids the change in pillz suggests come first, but
+                        # a card can give pillz back: 1 with Fury was recorded
+                        # where "x6" was printed and 4 of the 5 had come back
+                        # (live, 24 Dec 2026). Now that the cards are known,
+                        # every bid counts before one is the only fit.
+                        met={f[:2] for f in found if tuple(p.life for p in f[-1].players)==life
+                             and tuple(p.pillz for p in f[-1].players)==pillz}
+                        if len(met)==1:
+                            only=next(iter(met))
+                            if any(pending[i] or spent[i][only[i]]==UNREAD_SPEND for i in range(2)):
+                                found=[f for f in found if f[:2]!=only]+fit(False,only)
                     self._fit_cache=(key,found)
                 matches=[]
-                candidates=[]
+                candidates=[f[-1] for f in found]
+                fits=[f for f in found if tuple(p.life for p in f[-1].players)==life
+                      and tuple(p.pillz for p in f[-1].players)==pillz]
+                unsure=({(side,f[side]) for f in fits for side in range(2) if spent[side][f[side]]==UNREAD_SPEND}
+                        if self.GREY_PLAYED else ())
+                unsure={(side,i):self.leaning_bet(image,self.CENTERS[i],side) for side,i in unsure}
+                if len({f[:4] for f in fits})>1:
+                    # Several bids give this life and pillz (7, or 4 with Fury).
+                    # A label whose number two digits fit nearly equally ("x8",
+                    # or "x3") settles it when the likelier one is among them
+                    # (live, 23 Dec 2026: three rounds with their bid unread).
+                    leaning=[f for f in fits if all(unsure.get((side,f[side]),f[2+side])==f[2+side] for side in range(2))]
+                    if len({f[:4] for f in leaning})==1:
+                        fits=leaning
                 fitted=set()
-                for our_card,op_card,our_bid,their_bid,after in found:
-                    candidates.append(after)
-                    if tuple(p.life for p in after.players)==life and tuple(p.pillz for p in after.players)==pillz:
-                        matches.append(tuple(p.last_won for p in after.players))
-                        running=tuple(p.effects for p in after.players)
-                        fitted.add((our_card,op_card,our_bid,their_bid))
+                for our_card,op_card,our_bid,their_bid,after in fits:
+                    matches.append(tuple(p.last_won for p in after.players))
+                    running=tuple(p.effects for p in after.players)
+                    fitted.add((our_card,op_card,our_bid,their_bid))
                 if any(pending):
                     played={(o,t) for o,t,_,_ in fitted}
                     if len(played)!=1:
@@ -1922,9 +2033,29 @@ class CanvasReader:
                     our_index,op_index=(next(iter(s)) for s in new)
                 if len(fitted)==1:
                     # One card and bid pair fits the HUD: that is what was played.
+                    # Unless its label looks like another number: then something
+                    # else was misread or not known (joined mid-match), and the
+                    # bid stays unread.
                     _,_,ours_bid,theirs_bid=next(iter(fitted))
                     spent=[list(row) for row in spent]
-                    spent[0][our_index],spent[1][op_index]=ours_bid,theirs_bid
+                    for side,card,bid in ((0,our_index,ours_bid),(1,op_index,theirs_bid)):
+                        doubted=unsure.get((side,card)) not in (None,bid)
+                        if spent[side][card]!=bid:
+                            inferred+=() if doubted else (side,)
+                            doubtful+=(side,) if doubted else ()
+                        spent[side][card]=UNREAD_SPEND if doubted else bid
+                    spent=[tuple(row) for row in spent]
+                elif self.GREY_PLAYED and fitted:
+                    # One side's bid may be the same in every fit.
+                    spent=[list(row) for row in spent]
+                    for side,card in ((0,our_index),(1,op_index)):
+                        agreed={f[2+side] for f in fitted}
+                        if len(agreed)==1 and spent[side][card] in (None,UNREAD_SPEND):
+                            if unsure.get((side,card)) in (None,*agreed):
+                                spent[side][card]=next(iter(agreed))
+                                inferred+=(side,)
+                            else:
+                                doubtful+=(side,)
                     spent=[tuple(row) for row in spent]
                 if not matches and candidates:
                     # Running effects (Poison, Heal, Dope...) are not drawn on the
@@ -1942,6 +2073,9 @@ class CanvasReader:
                             last=(False,True)
                         else:
                             last=(None,None)
+                        # Fits with different winners leave different effects.
+                        running=next((tuple(p.effects for p in f[-1].players) for f in fits
+                                      if tuple(p.last_won for p in f[-1].players)==last),running)
                     else:
                         raise RecognitionError("Live life/pillz do not reconcile with the engine; stopping")
                 else:
@@ -1972,7 +2106,7 @@ class CanvasReader:
             self._leads_seen[round_no]=observed
         # A bid still unknown is stored as unknown (None) for the recorder.
         spent=tuple(tuple(None if n==UNREAD_SPEND else n for n in row) for row in spent)
-        return Board(state,observed,seconds,spent)
+        return Board(state,observed,seconds,spent,inferred,doubtful)
 
 
 class VisionSession:
@@ -2012,16 +2146,26 @@ class VisionSession:
         self._fury_attempts=0
 
     def _note_round3_hud(self,image):
-        """Advisor, after the round-3 board: HUD readings of frames with no
+        """Advisor, after a board was read: HUD readings of frames with no
         stake panel open, so our pillz are not yet lowered by a round-4
-        stake (see _last_round_lead)."""
+        stake (see _last_round_lead), and what the clash screen shows."""
         state=self.state
-        if not (self.advisor and state is not None and state.round>=3
-                and hasattr(self.reader,"read_resources")):
+        if not (self.advisor and state is not None and hasattr(self.reader,"read_resources")):
             return
+        clash,strips=self._clash_screen(image)
+        if state.round<3:
+            # A knock-out can end the match here too: only the clash screen and
+            # the three frames after it are worth a HUD reading.
+            got=getattr(self,"_clash_reads",None)
+            got=got[1] if got is not None and got[0]==state else []
+            if not clash and not any(r[3] for r in got[-3:]):
+                return
         try:
             hud=self.reader.read_resources(image)
         except (RecognitionError,ValueError):
+            hud=None
+        self._note_clash(hud,strips,clash)
+        if hud is None:
             return
         # Every reading after the last board read, for the match's last
         # round (see _record_final).
@@ -2030,6 +2174,16 @@ class VisionSession:
             final=(state,set())
             self._final_huds=final
         final[1].add((hud["our_life"],hud["opponent_life"],hud["our_pillz"],hud["opponent_pillz"]))
+        if (clash and state.round<4 and hasattr(self.reader,"clash_cards")
+                and (hud["our_life"],hud["opponent_life"])==tuple(p.life for p in state.players)
+                and getattr(self.reader,"round_seen",None) in (None,state.round)):
+            pair=self.reader.clash_cards(image,[p.hand for p in state.players],[p.used for p in state.players])
+            if pair is not None:
+                got=getattr(self,"_clash_pairs",None)
+                if got is None or got[0]!=state:
+                    got=(state,set())
+                    self._clash_pairs=got
+                got[1].add(pair)
         if state.round!=3:
             return
         if ((hud["our_life"],hud["opponent_life"])==tuple(p.life for p in state.players)
@@ -2037,11 +2191,9 @@ class VisionSession:
             # The round-3 reveal raises both cards played, theirs at the top
             # with its title above the others' (live, 21 Dec 2026: Cesare),
             # before any damage; a later reveal shows other lives.
-            raised=normalize(self.reader.text(image,(.1,.065,.97,.125),.5))
-            theirs=state.players[1]
-            named={i for i in range(len(theirs.hand)) if i not in theirs.used
-                   and normalize(theirs.hand[i].name) in raised}
-            if len(named)==1:
+            named=self._raised(image)
+            if len(named)==1 and not (getattr(self.reader,"GREY_PLAYED",False)
+                                      and self.reader._only_hovered(image,[p.hand for p in state.players],min(named))):
                 got=getattr(self,"_round3_raised",None)
                 if got is None or got[0]!=state:
                     got=(state,set())
@@ -2052,6 +2204,95 @@ class VisionSession:
             seen=(state,set())
             self._round3_huds=seen
         seen[1].add((hud["our_life"],hud["opponent_life"],hud["opponent_pillz"],hud["our_pillz"]))
+
+    def _clash_screen(self,image):
+        """Whether this is the clash ("VS") screen, and how many capsules each
+        side's strip on it holds."""
+        if not hasattr(image,"convert"):
+            return False,(None,None)
+        from .clash_strip import read,versus
+        strips=read(image)
+        return any(strips) or versus(image),strips
+
+    def _note_clash(self,hud,strips,clash):
+        """Per frame after the last board read: the HUD and the clash screen."""
+        got=getattr(self,"_clash_reads",None)
+        if got is None or got[0]!=self.state:
+            got=(self.state,[])
+            self._clash_reads=got
+        got[1].append(((hud["our_life"],hud["opponent_life"]),(hud["our_pillz"],hud["opponent_pillz"]),strips,clash)
+                      if hud else (None,None,strips,clash))
+
+    def _clash_bids(self,before,fits,others=(),later=False):
+        """The last round's fits that agree with the stakes its clash screen
+        showed; all of them where that settles nothing or contradicts them.
+
+        A whole strip gives the bid (its capsules less the free one); one
+        still counting, at least that many. The HUD's pillz fall by all a side
+        paid, Fury included, and nothing gives or takes any before the damage:
+        while the board's own lives show, a side paid at least what is gone.
+        That has to be read twice (it may still show after the damage). Once
+        the "VS" is gone and those lives still stand, it paid just that: right
+        for all 117 bids known of 23 and 24 Dec 2026 that could be checked.
+        others: other boards the frames may belong to; with the same lives
+        they cannot be told apart, and nothing is used. later: a later round
+        is on, but its clash is still to come (_record_round3)."""
+        got=getattr(self,"_clash_reads",None)
+        start=tuple(p.life for p in before.players)
+        if (got is None or got[0]!=self.state
+                or any(tuple(p.life for p in o.players)==start for o in others)
+                or (not others and not later and getattr(self.reader,"round_seen",None) not in (None,before.round))
+                or any(tuple(p.life for p in f[3].players)==start for f in fits)):
+            return fits
+        # From the first strip on: before it our HUD follows the stake panel,
+        # where a bid can still be lowered.
+        first=next((i for i,r in enumerate(got[1]) if r[0]==start and r[3]),None)
+        if first is None:
+            return fits
+        reads=got[1][first:]
+        shown=[r for r in reads if r[0]==start]
+        last=max(i for i,r in enumerate(reads) if r[3])
+        over=next((r for r in reads[last+1:] if r[0] is not None),None)
+        for side in range(2):
+            strips=[r[2][side] for r in shown if r[2][side] is not None]
+            whole=[count for count,done in strips if done]
+            least=max((count for count,_ in strips),default=1)-1
+            have=before.players[side].pillz
+            falls=[have-r[1][side] for r in shown if r[1][side]<=have
+                   and sum(o[1] is not None and o[1][side]==r[1][side] for o in reads)>=2]
+            paid=max(falls,default=0)
+            exact=whole[0]-1 if whole and len(set(whole))==1 and whole[0]-1==least else None
+            if side==0 and exact is not None and exact<paid and len(whole)<2:
+                # Our strip has no "?": Fury, or caught before it was full.
+                # Seen twice, or not used.
+                exact=None
+            kept=[f for f in fits
+                  if (f[1+side].pillz>=least if exact is None else f[1+side].pillz==exact)
+                  and f[1+side].pillz+3*f[1+side].fury>=paid]
+            if over is not None and over[0]==start:
+                kept=[f for f in kept if f[1+side].pillz+3*f[1+side].fury==have-over[1][side]]
+            fits=kept or fits
+        return fits
+
+    def _clash_pair(self):
+        """(ours, theirs) as the clash after the last board read named them,
+        when it named one pair only, and their lead was not read otherwise;
+        else None."""
+        got=getattr(self,"_clash_pairs",None)
+        if got is None or got[0]!=self.state or len(got[1])!=1:
+            return None
+        pair,=got[1]
+        led=getattr(self,"observed",None) if self.state.leader==1 else None
+        return pair if led in (None,pair[1]) else None
+
+    def _raised(self,image):
+        """The opponent's unplayed cards whose title stands raised."""
+        theirs=self.state.players[1]
+        if hasattr(self.reader,"raised_names"):
+            return self.reader.raised_names(image,theirs.hand,theirs.used)
+        raised=normalize(self.reader.text(image,(.1,.065,.97,.125),.5))
+        return {i for i in range(len(theirs.hand)) if i not in theirs.used
+                and normalize(theirs.hand[i].name) in raised}
 
     def _last_round_lead(self,image):
         """Advisor: with one card left in round 4 the game skips the YOUR
@@ -2079,7 +2320,7 @@ class VisionSession:
         title=normalize(self.reader.text(image,(.12,.08,.55,.3),.8)) if hasattr(self.reader,"text") else ""
         # A raised card's title sits above the other cards' (y about .09
         # against .155), clear of the panel.
-        raised=normalize(self.reader.text(image,(.1,.065,.97,.125),.5)) if hasattr(self.reader,"text") else ""
+        named=sorted(self._raised(image)) if hasattr(self.reader,"text") else []
         # Our pillz before any stake: from frames after round 3 with no panel
         # open that show the same lives and opponent pillz. Unknown (None)
         # unless exactly one value was seen.
@@ -2093,7 +2334,10 @@ class VisionSession:
         revealed=getattr(self,"_round3_raised",None)
         if observed is None and revealed is not None and revealed[0]==state and len(revealed[1])==1:
             observed=next(iter(revealed[1]))
-        key=(state,tuple(sorted(hud.items())),title,raised,our_pillz,observed)
+        pair=self._clash_pair()         # better still: both named on the clash screen
+        if observed is None and pair is not None:
+            observed=pair[1]
+        key=(state,tuple(sorted(hud.items())),title,tuple(named),our_pillz,observed,pair)
         cache=getattr(self,"_lead_cache",None)
         if cache is not None and cache[0]==key:
             return cache[1]
@@ -2102,12 +2346,16 @@ class VisionSession:
         boards={}
         fits=[]
         unused=[i for i in range(len(theirs.hand)) if i not in theirs.used]
-        named=[i for i in unused if normalize(theirs.hand[i].name) in raised]
         for a in [i for i in range(len(ours.hand)) if i not in ours.used]:
             last=[i for i in range(len(ours.hand)) if i not in ours.used and i!=a]
             if len(last)!=1:
                 return None
-            if title and normalize(ours.hand[last[0]].name) not in title:
+            # The panel caught while it opens still shows other titles: then
+            # the clash says which card is left, unless the panel names the other.
+            there=normalize(ours.hand[last[0]].name) in title
+            if title and not there and (pair is None or normalize(ours.hand[a].name) in title):
+                continue
+            if pair is not None and a!=pair[0]:
                 continue
             for b in [i for i in range(len(theirs.hand)) if i not in theirs.used
                       and (observed is None or i==observed)]:
@@ -2155,22 +2403,30 @@ class VisionSession:
 
     def _record_round3(self,fits):
         """Round 3 rebuilt on the round-4 stake panel: recorded once, only
-        when the cards, bids and the board after it are the only fit. Fury
-        is left unknown on a side where fits differ only in it."""
+        when the cards and the board after it are the only fit. Fury is left
+        unknown on a side where fits differ in it, and so is a bid the clash
+        screen does not settle (live, 24 Dec 2026: their 5 pillz, or 2 with
+        Fury, in a round they lost)."""
         state=self.state
         if (self.recorder is None or not fits
                 or getattr(self,"_round3_recorded",None)==self.session_id):
             return
-        if (len({(o.card,o.pillz,t.card,t.pillz) for o,t,_ in fits})!=1
-                or len({a for _,_,a in fits})!=1):
+        if len({(o.card,t.card) for o,t,_ in fits})!=1 or len({a for _,_,a in fits})!=1:
             return
+        open_=tuple(i for i in range(2) if len({f[i].pillz for f in fits})!=1)
+        if open_:
+            fits=[f[1:] for f in self._clash_bids(state,[(0,*f) for f in fits],later=True)]
+        unread=tuple(i for i in range(2) if len({f[i].pillz for f in fits})!=1)
+        settled=tuple(i for i in open_ if i not in unread)
+        marks={**({"unread":unread} if unread else {}),**({"clash_read":settled} if settled else {})}
         fury=tuple(fits[0][i].fury if all(f[i].fury==fits[0][i].fury for f in fits) else None
                    for i in range(2))
         ours,theirs,after=fits[0]
         bids=[[None]*len(p.hand) for p in state.players]
-        bids[0][ours.card],bids[1][theirs.card]=ours.pillz,theirs.pillz
+        bids[0][ours.card]=None if 0 in unread else ours.pillz
+        bids[1][theirs.card]=None if 1 in unread else theirs.pillz
         if self.recorder.round(self.session_id,self.mode,state,after,bids,
-                               filled=True,fury_known=fury) is not None:
+                               filled=True,fury_known=fury,**marks) is not None:
             self._round3_recorded=self.session_id
 
     def _record_final(self,result=None,lives=None):
@@ -2180,7 +2436,8 @@ class VisionSession:
         readings (lives and pillz) and the result screen's lives. Kept only
         when exactly one pair of cards, and one pair of lives, fits a reading
         in the engine and ends the match; a side's bid that several fits
-        leave open is stored unread (live, 21 Dec 2026: their 0, 1 or 2
+        leave open is read off the clash screen (_clash_bids), or else
+        stored unread (live, 21 Dec 2026: their 0, 1 or 2
         pillz all gave 15/2). A HUD reading whose lives are the board's own
         is skipped: the clash screen shows the bids taken off the pillz
         before any damage (live, 17 Dec 2026). result, when read, must
@@ -2197,11 +2454,23 @@ class VisionSession:
         lead=getattr(self,"_lead_boards",None)
         if state.round==3 and lead is not None and lead[0]==state and len(lead[1])==1:
             befores.append(lead[1][0])
+        # "After 4 rounds" or "K.O. in round 2" on the result screen says which
+        # round was the last. Without that board there is nothing to rebuild.
+        played=getattr(self,"_rounds_played",None)
+        if played is not None:
+            befores=[b for b in befores if b.round==played]
+        pair=self._clash_pair()
         fits,by_lives=[],[]
         for k,before in enumerate(befores):
             start=tuple(p.life for p in before.players)
             options=[[Move(c,n,f) for c in range(len(p.hand)) if c not in p.used
                       for f in (False,True) for n in range(p.pillz-3*f+1)] for p in before.players]
+            if before is state:
+                # Which cards met, where the board or the clash screen said so
+                # (a knock-out before round 4 leaves a choice).
+                led=getattr(self,"observed",None) if state.leader==1 else None
+                named=(pair[0] if pair else None, pair[1] if pair else led)
+                options=[[m for m in side if card is None or m.card==card] for side,card in zip(options,named)]
             ends={}
             for o in options[0]:
                 for t in options[1]:
@@ -2229,6 +2498,9 @@ class VisionSession:
         if (len({(k,o.card,t.card) for k,o,t,_ in fits})!=1
                 or len({tuple(p.life for p in a.players) for *_,a in fits})!=1):
             return None
+        k=fits[0][0]
+        open_=tuple(i for i in range(2) if len({f[1+i].pillz for f in fits})!=1)
+        fits=self._clash_bids(befores[k],fits,befores[:k]+befores[k+1:])
         unread=tuple(i for i in range(2) if len({f[1+i].pillz for f in fits})!=1)
         fury=tuple(fits[0][1+i].fury if all(f[1+i].fury==fits[0][1+i].fury for f in fits) else None
                    for i in range(2))
@@ -2237,13 +2509,56 @@ class VisionSession:
         bids=[[None]*len(p.hand) for p in before.players]
         bids[0][ours.card]=None if 0 in unread else ours.pillz
         bids[1][theirs.card]=None if 1 in unread else theirs.pillz
+        settled=tuple(i for i in open_ if i not in unread)
         entry=self.recorder.round(self.session_id,self.mode,before,after,bids,
-                                  final=True,fury_known=fury,unread=unread)
+                                  final=True,fury_known=fury,unread=unread,
+                                  **({"clash_read":settled} if settled else {}))
         if entry is not None:
             self._final_recorded=self.session_id
         return entry
 
-    def _end_match(self,result=None,lives=None):
+    def _watch_next(self,image,busy):
+        """Advisor, idle: they lead the next round and "OPPONENT'S TURN" stands
+        over its board, which shows how the last one ended. If they leave now,
+        no YOUR TURN board follows and that round went unrecorded (twice live,
+        23 Dec 2026). Kept for _end_match only; advice never uses it."""
+        state=self.state
+        if (self.recorder is None or state.round not in (1,2) or state.leader!=0
+                or not hasattr(self.reader,"opponents_board")):
+            return False
+        got=getattr(self,"_next_board",None)
+        spent=getattr(self,"_next_time",None)
+        spent=spent[1] if spent is not None and spent[0]==state else 0
+        # Other frames cost next to nothing; a board that will not read is
+        # given up after 8 s in all.
+        if got is not None and got[0]==state or spent>=8:
+            return False
+        began=time.monotonic()
+        board=self.reader.opponents_board(image,state,busy)
+        self._next_time=(state,spent+time.monotonic()-began)
+        if board is None:
+            return False
+        self._next_board=(state,board)
+        return True
+
+    @staticmethod
+    def _worked_out(board):
+        """The recorder's marks for bids no label on this board gave."""
+        marks={"inferred":getattr(board,"inferred",()),"unread":getattr(board,"doubtful",())}
+        return {k:v for k,v in marks.items() if v}
+
+    def _record_last_seen(self):
+        """At the end: the round only an OPPONENT'S TURN board showed finished."""
+        got=getattr(self,"_next_board",None)
+        if (got is None or got[0]!=self.state
+                or getattr(self,"_recorded",None)==(self.session_id,self.state.round)):
+            return
+        board=got[1]
+        if self.recorder.round(self.session_id,self.mode,self.state,board.state,board.spent,
+                               single_read=True,**self._worked_out(board)) is not None:
+            self._recorded=(self.session_id,self.state.round)
+
+    def _end_match(self,result=None,lives=None,left=False):
         """Advisor: record the last round, then the result: as read, else
         from the lives the match ended on, as the last round left them or
         the result screen prints them (the result screen's title can sit
@@ -2251,21 +2566,192 @@ class VisionSession:
         if self.recorder is None or self.state is None or self._finished:
             return
         self._finished=True
-        entry=self._record_final(result,lives)
+        self._record_last_seen()
+        if left and lives is not None:
+            # They left before the clash: these are the lives it began with,
+            # though some bids of a round 4 never played may give them too.
+            boards=[self.state]
+            lead=getattr(self,"_lead_boards",None)
+            if lead is not None and lead[0]==self.state:
+                boards+=lead[1]
+            unplayed=any(tuple(p.life for p in b.players)==tuple(lives) for b in boards)
+        else:
+            unplayed=False
+        entry=None if unplayed else self._record_final(result,lives)
         if result is None:
             if entry is not None:
                 lives=tuple(side["life"] for side in entry["after"])
             if lives is not None:
                 us,them=lives
                 level=tie_value(self.state)         # Solomon wins on equal lives
+                # Same lives after a last round that was played: "DRAW" (twice
+                # live, 23 Dec 2026), not a match left at equal lives.
                 result=("victory" if us>them or (us==them and level==1) else
-                        "defeat" if us<them or level==0 else None)
+                        "defeat" if us<them or level==0 else
+                        "draw" if entry is not None else None)
         if result is not None:
-            self.recorder.finish(self.session_id,self.mode,result)
+            self.recorder.finish(self.session_id,self.mode,result,**({"left":True} if left else {}))
+
+    def _note_opening(self,image):
+        """Advisor, before a match's first board: the life and pillz it starts
+        with. Whoever opens the stake panel at once never shows a round-1
+        board (three times live, 24 Dec 2026)."""
+        seen=getattr(self,"_opening",None)
+        if seen is None:
+            seen=self._opening=[]
+        if len(seen)>=12 or not hasattr(self.reader,"read_resources"):
+            return
+        try:
+            hud=self.reader.read_resources(image)
+        except (RecognitionError,ValueError):
+            return
+        seen.append((hud["our_life"],hud["opponent_life"],hud["our_pillz"],hud["opponent_pillz"]))
+
+    def _catch_up(self,image,board):
+        """Advisor: a board that comes one round late (the player was quicker
+        than the frames) still prints what was bet. Every way to play the
+        missed round is run through the engine; when exactly one gives this
+        board, its rounds are recorded, marked as filled, and the board gets
+        the winner and the running effects a missed round leaves unknown."""
+        now,state=board.state,self.state
+        if now.round==2 and state is None:
+            rounds=self._opening_round(image,board)
+        elif state is not None and now.round==state.round+2:
+            rounds=self._missed_rounds(image,board)
+        else:
+            return board
+        if not rounds:
+            return board
+        end=rounds[-1][1]
+        for before,after,moves in rounds:
+            bids=[[None]*len(p.hand) for p in before.players]
+            for side,move in enumerate(moves):
+                bids[side][move.card]=move.pillz
+            unread=[side for side,move in enumerate(moves) if self._label(image,board,side,move.card) is None]
+            if len(unread)==1 and before.day is not None:
+                # Worked out: the recorder finds it again, and marks it.
+                bids[unread[0]][moves[unread[0]].card]=None
+            if self.recorder is not None and getattr(self,"_recorded",None)!=(self.session_id,before.round):
+                if self.recorder.round(self.session_id,self.mode,before,after,bids,filled=True) is not None:
+                    self._recorded=(self.session_id,before.round)
+        players=tuple(replace(p,last_won=e.last_won,effects=e.effects,start_life=e.start_life,start_pillz=e.start_pillz)
+                      for p,e in zip(now.players,end.players))
+        return replace(board,state=replace(now,players=players))
+
+    def _led(self,image,side,card):
+        """True or False: whether that played card went first, by the bar under
+        its bet; None where that is not read."""
+        if not hasattr(self.reader,"printed_lead"):
+            return None
+        return self.reader.printed_lead(image,self.reader.CENTERS[card],side)
+
+    def _label(self,image,board,side,card):
+        """The bet on that played card: as read, or the likelier of two digits,
+        which the engine then has to confirm; None without either."""
+        bid=board.spent[side][card]
+        if bid is None and hasattr(self.reader,"leaning_bet"):
+            bid=self.reader.leaning_bet(image,self.reader.CENTERS[card],side)
+        return bid
+
+    def _opening_round(self,image,board):
+        """Round 1 from the round-2 board and the life and pillz seen before."""
+        now=board.state
+        cards=[p.used[0] if len(p.used)==1 else None for p in now.players]
+        openings=set(getattr(self,"_opening",None) or ())
+        if None in cards or not openings:
+            return None
+        bars={(side==0)==led for side,card in enumerate(cards)
+              for led in (self._led(image,side,card),) if led is not None}
+        if len(bars)==2:
+            return None
+        if bars:
+            leader=0 if bars=={True} else 1
+            if leader==now.leader:
+                return None
+        elif board.observed_card is not None:
+            leader=0
+        else:
+            return None                 # their lead may be up and not seen
+        labels=[self._label(image,board,side,card) for side,card in enumerate(cards)]
+        if labels==[None,None]:
+            return None
+        fits={}
+        for ours,theirs,p0,p1 in openings:
+            before=State(tuple(Player(p.hand,life,pillz,start_life=life,start_pillz=pillz)
+                               for p,life,pillz in zip(now.players,(ours,theirs),(p0,p1))),leader,1,now.day)
+            bids=[range(p.pillz+1) if bid is None else (bid,) for bid,p in zip(labels,before.players)]
+            for moves,after in self._outcomes(before,cards,bids):
+                if self._same_board(after,now):
+                    fits.setdefault((before,moves),after)
+        if len({(before,tuple(m.pillz for m in moves)) for before,moves in fits})!=1 or len(set(fits.values()))!=1:
+            return None
+        (before,moves),after=next(iter(fits.items()))
+        if hasattr(self.reader,"start_resources"):
+            self.reader.start_resources=(tuple(p.life for p in before.players),tuple(p.pillz for p in before.players))
+        return [(before,after,moves)]
+
+    def _missed_rounds(self,image,board):
+        """The two rounds between the last board read and this one."""
+        from itertools import permutations
+        start,now=self.state,board.state
+        new=[[c for c in now.players[i].used if c not in start.players[i].used] for i in range(2)]
+        if any(len(n)!=2 for n in new):
+            return None
+        led=[{c:self._led(image,side,c) for c in new[side]} for side in range(2)]
+        def orders(side):
+            for order in permutations(new[side]):
+                # The bars say in which of the two rounds a card was played:
+                # the lead changes hands every round.
+                first=start.leader==side
+                if all(led[side][c] in (None,first if k==0 else not first) for k,c in enumerate(order)):
+                    yield order
+        labels=[{c:self._label(image,board,side,c) for c in new[side]} for side in range(2)]
+        if sum(bid is None for side in labels for bid in side.values())>2:
+            return None                 # too much to work out
+        def bids(side,card,most):
+            bid=labels[side][card]
+            return range(most+1) if bid is None else (bid,)
+        observed=getattr(self,"observed",None) if start.leader==1 else None
+        fits={}
+        for ours in orders(0):
+            for theirs in orders(1):
+                if observed is not None and theirs[0]!=observed:
+                    continue
+                for first,middle in self._outcomes(start,(ours[0],theirs[0]),
+                        [bids(side,(ours,theirs)[side][0],start.players[side].pillz) for side in range(2)]):
+                    if middle.terminal:
+                        continue
+                    for second,end in self._outcomes(middle,(ours[1],theirs[1]),
+                            [bids(side,(ours,theirs)[side][1],middle.players[side].pillz) for side in range(2)]):
+                        if self._same_board(end,now):
+                            fits[first,second]=(middle,end)
+        if len(fits)!=1:
+            return None
+        ((first,second),(middle,end)),=fits.items()
+        return [(start,middle,first),(middle,end,second)]
+
+    @staticmethod
+    def _outcomes(before,cards,bids):
+        """((our move, their move), state after) for every bid and Fury choice."""
+        for n0 in bids[0]:
+            for n1 in bids[1]:
+                for f0 in (False,True):
+                    for f1 in (False,True):
+                        moves=(Move(cards[0],n0,f0),Move(cards[1],n1,f1))
+                        try:
+                            yield moves,resolve(before,*moves)
+                        except ValueError:
+                            continue
+
+    @staticmethod
+    def _same_board(after,now):
+        return (after.round==now.round and after.leader==now.leader
+                and all((a.life,a.pillz)==(b.life,b.pillz) for a,b in zip(after.players,now.players)))
 
     def _next_match(self):
         """Advisor: the match is over; the next one gets its own match id."""
         self.session_id=uuid.uuid4().hex
+        self._opening=self._rounds_played=None
         self.state=self.submitted=None
         self._finished=False
         self._last_recommendation=None
@@ -2308,6 +2794,18 @@ class VisionSession:
         it advised a 0-pillz card and recorded round 2 as starting with 0).
         The same reading twice in a row corrects a first one that was wrong."""
         old,new=self.state,board.state
+        lead=getattr(self,"_lead_boards",None)
+        if (old is not None and old.round==3 and new.round==4 and lead is not None
+                and lead[0]==old and len(lead[1])==1):
+            # Round 4 was worked out on the stake panel, so its first board is
+            # this one, with our bet gone from the pillz: the last round then
+            # fitted nothing (live, 23 Dec 2026: 5 pillz read as 0).
+            known=lead[1][0]
+            if (new.players[0].pillz<known.players[0].pillz
+                    and [(p.used,p.life) for p in new.players]==[(p.used,p.life) for p in known.players]
+                    and new.players[1].pillz==known.players[1].pillz):
+                self._paid_board=None
+                return True
         if (old is None or new.round!=old.round or new.players[0].hand!=old.players[0].hand
                 or [p.used for p in new.players]!=[p.used for p in old.players]
                 or new.players[0].pillz>=old.players[0].pillz):
@@ -2354,7 +2852,14 @@ class VisionSession:
         """Advisor, once a waiting frame is answered: the cards are often dealt
         seconds before the first YOUR TURN, so read them now. Only the OCR's
         memory keeps anything of it: board() reads the real frame as always,
-        and finds the unchanged parts already read. Stops when `busy()`."""
+        and finds the unchanged parts already read. Stops when `busy()`.
+        During a match: see _watch_next. Before one, life and pillz are noted
+        as well, for a round 1 that leaves no board (_catch_up)."""
+        if self.advisor and not self.execute and self.phase=="board" and not busy():
+            if self.state is None:
+                self._note_opening(image)
+        if self.advisor and not self.execute and self.state is not None and self.phase=="board":
+            return self._watch_next(image,busy)
         if (not self.advisor or self.execute or self.state is not None or self.phase!="board"
                 or getattr(self,"_looked",0)>=2 or getattr(self.reader,"initial_hand",None) is not None
                 or not hasattr(self.reader,"look_ahead")):
@@ -2413,19 +2918,27 @@ class VisionSession:
               "CONFIRM THE STAKE" if stake_hint else
               self.reader.text(image,(0,0,1,1),.8))
         norm=normalize(text)
-        if "login" in norm or "playasguest" in norm:
+        # Not "BATTLE LOG" with a player's name after it that starts with "In":
+        # that ended the run on two result screens (live, 24 Dec 2026).
+        if "login" in norm.replace("battlelog"," ") or "playasguest" in norm:
             raise RecognitionError("Game requires sign-in; no login is automated")
         title=("victory" if "victory" in norm else "defeat" if "defeat" in norm else None)
-        if "playagain" in norm and (title is not None
+        # The "OPPONENT LEFT" box covers part of the result screen under it.
+        gone=self.advisor and not self.execute and "opponentleft" in norm
+        if gone and title is None:
+            title="victory"
+        if gone or "playagain" in norm and (title is not None
                                     or (self.advisor and not self.execute and "battlelog" in norm)):
             if self.advisor:
                 lives=None
+                played=re.search(r"(?:after|inround)([1-4])",norm)
+                self._rounds_played=int(played[1]) if played else None
                 if self.state is not None and not self._finished and hasattr(self.reader,"result_lives"):
                     try:
                         lives=self.reader.result_lives(image)
                     except (RecognitionError,ValueError):
                         lives=None
-                self._end_match(title,lives)
+                self._end_match(title,lives,gone)
             elif self.recorder is not None and self.state is not None and not self._finished:
                 self._finished=True
                 self.recorder.finish(self.session_id,self.mode,title)
@@ -2435,6 +2948,7 @@ class VisionSession:
                 if self.state is not None:
                     self._next_match()
                 self._unread=self._looked=0
+                self._opening=None
                 self.reader.round_seen=None
                 return {"status":"Advisor: match ended; waiting for the next match","action":None,"clear":True}
             return {"status":"Match ended; no automatic requeue", "stop":True}
@@ -2491,6 +3005,8 @@ class VisionSession:
                 self.board_candidate=None
             elif self.advisor and self._bet_just_placed(board):
                 return self._with_advice({"status":"Advisor: bet placed; waiting for the round","action":None})
+            elif self.advisor:
+                board=self._catch_up(image,board)
             if (self.recorder is not None and self.state is not None
                     and board.state.round==self.state.round+1
                     and not (board.state.round==4
@@ -2499,7 +3015,8 @@ class VisionSession:
                     # earlier board back, and the next frame reads this round
                     # again (live 17 Dec 2026: one round written three times).
                     and getattr(self,"_recorded",None)!=(self.session_id,self.state.round)):
-                if self.recorder.round(self.session_id,self.mode,self.state,board.state,board.spent) is not None:
+                if self.recorder.round(self.session_id,self.mode,self.state,board.state,board.spent,
+                                       **self._worked_out(board)) is not None:
                     self._recorded=(self.session_id,self.state.round)
             self.state=board.state
             self.observed=board.observed_card

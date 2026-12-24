@@ -15,6 +15,9 @@ import numpy as np
 WIDTH, HEIGHT, PAD, EXTRA = 28, 26, 3, 14    # label patch, in units of its own size
 DIGIT = 11                                   # the digit starts here in the patch
 SCORE, MARGIN = .75, .08
+SURE, SLIM = .88, .04                        # a clear picture may win by less
+EIGHT = .06                                  # but a printed 9, never learned, looks like an 8
+LEAN = .85
 WHOLE = .82                                  # real labels fit their picture by .84 or more
 
 
@@ -61,9 +64,9 @@ def second_digit(label, left, top, number):
     return int(bright.any(axis=1).sum()) >= 9
 
 
-def read(window):
-    """The number after the "x" (it counts the free pill), or None. `window`:
-    RGB pixels around the label on a 1318-wide board."""
+def _digits(window):
+    """[(likeness, digit), ...], best first, for the number after the "x"; None
+    when no label is found or a second digit may follow."""
     import cv2
     place = capsule(window)
     if place is None:
@@ -77,9 +80,29 @@ def read(window):
     area = label[max(0, top - 1):top + HEIGHT + 1, max(0, left + DIGIT - 1):left + WIDTH + 1]
     scores = sorted(((float(cv2.matchTemplate(area, t, cv2.TM_CCOEFF_NORMED).max()), n) for n, t in digits.items()),
                     reverse=True)
-    (best, number), (next_best, _) = scores[:2]
-    if best < SCORE or best - next_best < MARGIN or number == 9:
+    return None if second_digit(label, left, top, scores[0][1]) else scores
+
+
+def read(window):
+    """The number after the "x" (it counts the free pill), or None. `window`:
+    RGB pixels around the label on a 1318-wide board."""
+    scores = _digits(window)
+    if scores is None:
         return None
-    if second_digit(label, left, top, number):
+    (best, number), (next_best, _) = scores[:2]
+    need = MARGIN if best < SURE else EIGHT if number == 8 else SLIM
+    if best < SCORE or best - next_best < need or number == 9:
         return None
     return number
+
+
+def leaning(window):
+    """The likeliest digit where another fits nearly as well (a 6 or 5, an 8 or
+    3 at 1318 wide): only for a caller with something else to check it by.
+    47 of 47 such images of 23 Dec 2026 were right."""
+    scores = _digits(window)
+    if scores is None or scores[0][0] < LEAN or scores[0][1] == 9:
+        return None
+    if scores[0][1] == 8 and scores[0][0] - scores[1][0] < SLIM:
+        return None                 # the 9 of 23 Dec 2026, 16:11, won by .02
+    return scores[0][1]

@@ -217,7 +217,8 @@ class MatchRecorder:
 
     def round(self, match_id: str, mode: str, before: State, after: State, spent,
               final: bool = False, filled: bool = False, fury_known=None,
-              single_read: bool = False, pillz_seen=None, unread=()) -> dict | None:
+              single_read: bool = False, pillz_seen=None, unread=(), clash_read=(),
+              inferred=()) -> dict | None:
         """Record the round that turned `before` into `after` (one card each).
 
         final: the match's last round, reconstructed by the engine (no board
@@ -231,7 +232,11 @@ class MatchRecorder:
         had left our pillz: our pillz as read during the clash (restore_bet).
         unread: for a rebuilt final round, the sides whose bid no reading
         settles; their bid and after-pillz are stored as unknown, never
-        inferred from the engine's own `after`."""
+        inferred from the engine's own `after`.
+        clash_read: for a rebuilt round, the sides whose bid the clash
+        screen settled; marked.
+        inferred: the sides whose bid the board reader worked out, as the only
+        one that fits the board after; marked like one worked out here."""
         new = [set(after.players[i].used) - set(before.players[i].used) for i in range(2)]
         if any(len(s) != 1 for s in new):
             return None
@@ -240,7 +245,8 @@ class MatchRecorder:
         if self._running[:2] == (match_id, before.round):
             before = _with_effects(before, self._running[2])
         fury = (None, None)
-        day_inferred, corrected, bid_inferred = False, None, None
+        day_inferred, corrected = False, None
+        bid_inferred = [i for i in inferred if (ours_p, theirs_p)[i] is not None]
         if (ours_p is None) != (theirs_p is None) and before.day is not None and not unread:
             # One bid unread (a small "xN" badge missed, live 17 Dec 2026): the
             # only bid the engine replays the round with, when exactly one does.
@@ -251,7 +257,7 @@ class MatchRecorder:
                 if fury_fits(before, o, t, after):
                     fit.append(bid)
             if len(fit) == 1:
-                bid_inferred = side
+                bid_inferred.append(side)
                 ours_p, theirs_p = (fit[0], theirs_p) if side == 0 else (ours_p, fit[0])
         if ours_p is not None and theirs_p is not None:
             if before.day is None:
@@ -306,7 +312,8 @@ class MatchRecorder:
         }
         if fury_known is not None:
             for i in range(2):
-                if fury_known[i] is None or i in unread:
+                # A round 3 filled in has its board after it: those are read.
+                if final and (fury_known[i] is None or i in unread):
                     entry["after"][i]["pillz"] = None
         if corrected is not None:
             # One read value changed (a 1/7, 2/7, 3/8 digit swap or a bet added
@@ -315,11 +322,15 @@ class MatchRecorder:
         if day_inferred:
             # Clock not read; the only one of Day/Night that fits the result.
             entry["day_inferred"] = True
-        if bid_inferred is not None:
+        if bid_inferred:
             # This side's bid was not read; the only one that fits the result.
-            entry["bid_inferred"] = bid_inferred
+            entry["bid_inferred"] = bid_inferred[0] if len(bid_inferred) == 1 else sorted(bid_inferred)
         if final:
             entry["final"] = True
+        if clash_read:
+            # Several bids gave these lives; the clash screen's strip of pillz
+            # and the HUD during it left this one.
+            entry["clash_read"] = list(clash_read)
         if single_read:
             entry["single_read"] = True
         if filled:
@@ -328,9 +339,10 @@ class MatchRecorder:
         self._write(entry)
         return entry
 
-    def finish(self, match_id: str, mode: str, result: str | None) -> None:
+    def finish(self, match_id: str, mode: str, result: str | None, left: bool = False) -> None:
+        """left: the opponent left the match (it then has fewer rounds)."""
         self._write({"type": "result", "time": time.time(), "match": match_id, "mode": mode,
-                     "result": result})
+                     "result": result, **({"left": True} if left else {})})
 
 
 def load_rounds(path: str | Path) -> list[dict]:

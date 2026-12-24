@@ -12,12 +12,13 @@ overrides only those reads.
 """
 from __future__ import annotations
 
+import copy
 import re
 import uuid
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .vision import CanvasReader, RecognitionError, normalize, parse_timer
+from .vision import ROUND_SHOWN, CanvasReader, RecognitionError, normalize, opponents_turn, parse_timer
 
 REF_W, REF_H = 1318, 744
 REF_ASPECT = REF_W / REF_H
@@ -2115,9 +2116,9 @@ class _LookAhead(CanvasReader):
     """Reads a frame as if it were the first board. Its answers are not used."""
 
     GREY_PLAYED = True
+    shown = "ROUND 1/4 YOUR TURN"
 
     def __init__(self, ocr, catalog, busy):
-        import copy
         ocr = copy.copy(ocr)            # the same models and memory
         for name in ("detect", "number"):
             if hasattr(ocr, name):
@@ -2133,7 +2134,7 @@ class _LookAhead(CanvasReader):
         return checked
 
     def banner(self, image):
-        return "ROUND 1/4 YOUR TURN"
+        return self.shown
 
     def turn_seconds(self, image):
         return 60
@@ -2244,15 +2245,36 @@ class AdvisorReader(CanvasReader):
         only (see VisionSession.look_ahead). True when all of it was read."""
         if self.layout == "bottom" or not self.match_hud(image):
             return False
-        reader = _LookAhead(self.ocr, self.catalog, busy)
-        reader.capture = self.capture
-        for name in ("hud_scale", "_zoom_seen"):
-            if hasattr(self, name):
-                setattr(reader, name, getattr(self, name))
         try:
-            return reader.board(image, allow_mid_match=True) is not None
+            return self._aside(busy).board(image, allow_mid_match=True) is not None
         except (_Busy, RecognitionError, ValueError):
             return False
+
+    def _aside(self, busy, *names):
+        """A reader that shares the OCR's memory and leaves this one as it is."""
+        reader = _LookAhead(self.ocr, self.catalog, busy)
+        for name in ("capture", "hud_scale", "_zoom_seen", *names):
+            if hasattr(self, name):
+                value = getattr(self, name)
+                setattr(reader, name, dict(value) if isinstance(value, dict) else value)
+        return reader
+
+    def opponents_board(self, image, previous, busy=lambda: False):
+        """The board of round `previous.round` + 1 while they, leading it, still
+        choose (see VisionSession._watch_next); None for any other frame."""
+        if self.layout == "bottom" or self.initial_hand is None:
+            return None
+        banner = self.banner(image)
+        shown = ROUND_SHOWN.search(banner)
+        if (not opponents_turn(banner) or shown is None
+                or int(shown[1]) != previous.round + 1):
+            return None
+        reader = self._aside(busy, "initial_hand", "start_resources", "_leads_seen", "_ordered")
+        reader.shown, reader._opponent_to_lead = f"ROUND {shown[1]}/4 YOUR TURN", True
+        try:
+            return reader.board(image, previous, allow_mid_match=True)
+        except (_Busy, RecognitionError, ValueError):
+            return None
 
     def _miss(self):
         self._misses += 1

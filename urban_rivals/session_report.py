@@ -141,7 +141,7 @@ def match_tables(matches, games) -> tuple[list[str], dict]:
             continue
         start = datetime.fromtimestamp(game["start"] if game else m["start"]).strftime("%b %d %H:%M")
         theirs = game["cards"][1] if game else []
-        out += ["", f"### {start}: {m['result'] or 'result not seen'}" + (f", against {', '.join(theirs)}" if theirs else ""),
+        out += ["", f"### {start}: {m['result'] or 'result not seen'}" + (" (they left)" if m.get("left") else "") + (f", against {', '.join(theirs)}" if theirs else ""),
                 "", "| round | life and pillz (you / them) | suggested | win chance | you played | round |",
                 "|---|---|---|---|---|---|"]
         for number in range(1, last + 1):
@@ -204,6 +204,7 @@ def report(output="local", hours=12.0, now=None) -> str:
             m["rounds"][row["round"]] = row
         elif row.get("type") == "result":
             m["result"] = row.get("result")
+            m["left"] = row.get("left", False)
     # A restarted run gives the rest of a match a new id: a result with no
     # rounds of its own closes the match just before it that had none.
     previous = None
@@ -233,9 +234,9 @@ def report(output="local", hours=12.0, now=None) -> str:
     tables, counts = match_tables(matches, games)
     results = Counter(m["result"] for m in matches.values() if m["result"])
     if results:
-        lines.append(f"- Won {results['victory']}, lost {results['defeat']}")
+        lines.append(f"- Won {results['victory']}, lost {results['defeat']}" + _draws(results))
     ever = Counter(row.get("result") for row in live if row.get("type") == "result")
-    lines.append(f"- All live matches so far: won {ever['victory']}, lost {ever['defeat']}")
+    lines.append(f"- All live matches so far: won {ever['victory']}, lost {ever['defeat']}" + _draws(ever))
     lines += _summary(counts) + [""]
     lines += ["| start | result | rounds read | needs a look |", "|---|---|---|---|"]
     attention = []
@@ -265,6 +266,10 @@ def report(output="local", hours=12.0, now=None) -> str:
             when = datetime.fromtimestamp(t).strftime("%H:%M:%S")
             lines.append(f"- {when}: {frames} frames in {folder.as_posix()}" + (f" - \"{note}\"" if note else ""))
     return "\n".join(lines) + "\n"
+
+
+def _draws(results) -> str:
+    return f", drew {results['draw']}" if results["draw"] else ""
 
 
 def write(output="local", hours=12.0) -> str:
