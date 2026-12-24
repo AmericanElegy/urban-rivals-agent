@@ -28,6 +28,8 @@ LIVE_CHANGES = {
     ("Dark Estalt", 3): {"power": 7, "damage": 4},                                # live, 21 Dec 2026
     ("Scylla Cr", 2): {"ability": "Equalizer: -1 Opp Damage, Min 3"},             # live, 23 Dec 2026 (was Min 2)
     ("ED-O", 3): {"power": 7},                                                    # live, 23 Dec 2026 (was 8)
+    ("Sigma Cr", 2): {"power": 8, "ability": "Poison 2, Min 4", "ability_unlock_level": 2},   # live, 23 Dec 2026 (was 6/1, no ability)
+    ("Gregor Ld", 4): {"ability": "Asymmetry: Cancel Opp. Power Mod."},           # live, 23 Dec 2026 (was Protection: Power)
 }
 
 # Cards newer than the saved official pages (which end at 12 Nov 2026), one
@@ -210,6 +212,10 @@ class StarCatalog:
             return None
         return scored[0][2]
 
+    def levels(self, evo: StarEvolution) -> list[StarEvolution]:
+        """Every known level of the same card."""
+        return self._by_name[evo.norm_name]
+
     def by_ability(self, evo: StarEvolution, read) -> StarEvolution:
         """`evo`, or the level of the same card with the same printed power
         and damage whose ability is the one read. read() returns readings of
@@ -294,8 +300,9 @@ class StarCatalog:
                     return min(stat_matches, key=lambda e: abs(e.level - stars))
                 return stat_matches[-1]
 
-            if norm in self._one_level:
-                return None                    # a level of a new card not seen yet
+        if norm in self._one_level and any(seen is not None and seen != known for seen, known in (
+                (stars, evos[0].level), (power, evos[0].power), (damage, evos[0].damage))):
+            return None                        # a level of a new card not seen yet
 
         # 3. Fallback to star level even if OCR stat had a transient mismatch.
         if stars is not None and (norm, stars) in self._by_name_level:

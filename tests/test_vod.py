@@ -1255,6 +1255,9 @@ class BottomRoundTests(unittest.TestCase):
         self.assertEqual(len(catalog.resolve("BLAIR", stars=3, power=9, damage=3).card.ability), 2)
         # Only its 3-star level has been seen: no guess about another one.
         self.assertIsNone(catalog.resolve("BLAIR", stars=5, power=9, damage=7))
+        self.assertIsNone(catalog.resolve("BLAIR", stars=5, power=9))
+        self.assertIsNone(catalog.resolve("BLAIR", stars=2, power=8))
+        self.assertEqual(catalog.resolve("BLAIR").name, "BLAIR")
 
     def test_dec_2026_card_in_hand_with_dark_stars_is_not_played(self):
         # Live, 12 Dec 2026, round 4: their lead Eyrton Cr has dark stars but
@@ -1300,6 +1303,11 @@ class BottomRoundTests(unittest.TestCase):
         self.assertEqual((board.spent[0][1], board.spent[1][3]), (0, 4))
         # Later frames of the same turn keep what was worked out.
         again = reader.board(image, board.state, None, allow_mid_match=True)
+        self.assertEqual([p.used for p in again.state.players], [(2, 3, 1), (1, 2, 3)])
+        # So they do in a match followed from round 1, where the winner's bet,
+        # not printed yet, stopped the session with a TypeError (23 Dec 2026).
+        reader._ordered = True
+        again = reader.board(image, again.state, None, allow_mid_match=True)
         self.assertEqual([p.used for p in again.state.players], [(2, 3, 1), (1, 2, 3)])
 
     def test_advisor_reader_keeps_the_reference_layout(self):

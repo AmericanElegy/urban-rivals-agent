@@ -99,6 +99,22 @@ class PrintedBetTests(unittest.TestCase):
         found = reader.board(board, allow_mid_match=True)
         kusm = found.state.players[1].hand[2]
         self.assertEqual((kusm.name, kusm.power, kusm.damage, kusm.stars), ("Kusm", 6, 3, 2))
+        x, row = reader.CENTERS[2], reader.CARD_ROWS[1]
+        self.assertEqual(reader.stars(board, x, row[3]), 2)
+        self.assertEqual(reader.number(board, reader.stat_box(x, row[2] + reader.DAMAGE_RISE, True)), 3)
+
+    def test_joined_in_round_2_beside_their_lead(self):
+        # Gregor Ld's 9 read as 1 on his smaller card: he became 9/5, 5 stars.
+        reader, board = self.board("browser_dec26_joined_beside_lead.jpg")
+        gregor = reader.board(board, allow_mid_match=True).state.players[1].hand[1]
+        self.assertEqual((gregor.name, gregor.power, gregor.damage, gregor.stars), ("Gregor Ld", 9, 4, 4))
+        self.assertEqual(gregor.ability[0].stat, "cancel_power")
+
+    def test_a_name_read_faintly_beside_a_club_name(self):
+        reader, board = self.board("browser_dec26_faint_title.jpg")
+        hand = reader.board(board, allow_mid_match=True).state.players[1].hand
+        self.assertEqual([c.name for c in hand], ["Dobbs Ld", "Sigma Cr", "Aviria Ld", "Judge Scare"])
+        self.assertEqual((hand[1].stars, hand[1].ability[0].amount), (2, -2))      # Poison 2 since Dec 2026
 
     def test_a_lead_whose_title_the_club_name_runs_into(self):
         # Read as "TECR RUTUS": Brutus, their lead in round 2.

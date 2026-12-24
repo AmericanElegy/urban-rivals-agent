@@ -1477,10 +1477,14 @@ class CanvasReader:
                         # The end of their club name stands just above this
                         # card's title: "ger" of "Hunger" over Dobbs Ld, "TE CR"
                         # over Zhu Tang (live, 23 Dec 2026). Start below it.
-                        below=self.title(image,(x-.055,name_y+.005,x+.065,name_y+.08),.8)
-                        if (normalize(below)!=normalize(text) and below.strip()
-                                and self.catalog.star_catalog.resolve(below) is not None):
-                            text=below
+                        # Where the usual read names no card, a lower score will
+                        # do for a name that is one (Dobbs Ld a frame later).
+                        names=lambda t: bool(t.strip()) and self.catalog.star_catalog.resolve(t) is not None
+                        for top,score in ((.005,.8),) if names(text) else ((.005,.8),(.01,.8),(.005,.6),(.01,.6)):
+                            below=self.title(image,(x-.055,name_y+top,x+.065,name_y+.08),score)
+                            if names(below):
+                                text=below
+                                break
                 else:
                     text=self.card_name(image,x,name_y,side,.8)
                 played=self.played_pillz(image,x,side)
@@ -1566,6 +1570,25 @@ class CanvasReader:
                             if face is None and known is not None and (known.power,known.damage)==(power,damage):
                                 hand.append(known)      # the card seen here before the pop-up
                                 continue
+                            if face is None and evo is not None:
+                                # One number read wrong picks a level that
+                                # contradicts the other: Gregor Ld 9/4 beside a
+                                # lead read 1/4 and became his 9/5 (23 Dec 2026).
+                                # Take the one level that fits what either number
+                                # reads at any height.
+                                def readings(is_damage):
+                                    found=set()
+                                    for d in offsets+((self.DAMAGE_RISE,) if side==1 and is_damage else ()):
+                                        try:
+                                            found.add(self.number(image,self.stat_box(x,stat_y+d,is_damage)))
+                                        except RecognitionError:
+                                            pass
+                                    return found
+                                powers,damages=readings(False),readings(True)
+                                levels=[e for e in self.catalog.star_catalog.levels(evo)
+                                        if e.power in powers and e.damage in damages]
+                                if len(levels)==1:
+                                    evo=levels[0]
                             evo=face or evo
                         if self.GREY_PLAYED and evo is not None:
                             # Stars on a special frame sit on the art, without
@@ -1640,7 +1663,7 @@ class CanvasReader:
         latest=[set(used[side][round_no-2:]) if round_no>1 else set() for side in range(2)]
         if self.GREY_PLAYED and ordered:
             went_first={(side==0)==lead for side in range(2)
-                        for i in latest[side]&set(used[side]) if spent[side][i]>=0
+                        for i in latest[side]&set(used[side]) if spent[side][i] is not None and spent[side][i]>=0
                         for lead in (self.printed_lead(image,self.CENTERS[i],side),) if lead is not None}
         if lifted and went_first=={False}:
             # They led last round, so this one is ours: the mouse over a column
