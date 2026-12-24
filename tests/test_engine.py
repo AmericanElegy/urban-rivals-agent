@@ -68,7 +68,7 @@ class EngineTests(unittest.TestCase):
         self.assertEqual(resolve(s, Move(0, 0), Move(0, 2)).players[0].life, 10)
 
     def test_unknown_effect_rejected(self):
-        for text in ("Overdose", "Rebirth 1, Max 1", "Versus  : Power +2"):
+        for text in ("Overdose", "Versus  : Power +2"):
             with self.assertRaises(ValueError):
                 parse_effect(text)
 

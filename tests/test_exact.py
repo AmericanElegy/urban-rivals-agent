@@ -26,7 +26,7 @@ def board(rng, cards, by_clan, round_no):
         for _ in range(rng.choice((0, 0, 1, 2))):
             kind = rng.choice(sorted(PERSISTENT))
             what, slot, _now = PERSISTENT[kind]
-            sign = 1 if kind in ("heal", "regen", "dope", "repair") else -1
+            sign = 1 if kind in ("heal", "regen", "dope", "repair", "rebirth") else -1
             effects[slot] = Persistent(kind, slot, sign * rng.randint(1, 3) if what != "pillz" else 0,
                                        sign * rng.randint(1, 3) if what != "life" else 0,
                                        0 if sign > 0 else rng.randint(0, 4),

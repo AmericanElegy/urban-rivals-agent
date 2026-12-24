@@ -16,7 +16,7 @@ from functools import lru_cache
 import os
 from pathlib import Path
 
-from .engine import PERSISTENT, Card, State, effective_clans
+from .engine import PERSISTENT, Card, State, effective_clans, final_value
 
 FEATURE_VERSION = 1
 DEFAULT_PATH = Path("local") / "value_model.npz"
@@ -161,8 +161,7 @@ class ValueModel:
         result = []
         for s, value in zip(states, p.tolist()):
             if s.terminal:
-                a, b = s.players
-                value = 1.0 if a.life > b.life else 0.0 if a.life < b.life else 0.5
+                value = final_value(s)
             result.append(float(value))
         return result
 

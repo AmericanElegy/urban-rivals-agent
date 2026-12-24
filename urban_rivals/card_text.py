@@ -40,6 +40,12 @@ def _clan_list(raw):
     return tuple(_clans().get(p.strip().lower().rstrip("s"), p.strip()) for p in parts if p.strip())
 
 
+# Clan icons that no saved description names, read off the printed card.
+# Igniss 3 shows Oculus and Sakrohm: he copied against two recorded hands with
+# an Oculus and kept his own 5 Damage against three hands with neither.
+PRINTED_CLANS = {"https://www.urban-rivals.com/game/characters/?id_perso=261": {"versus": ("Oculus", "Sakrohm")}}
+
+
 _PATTERNS = {
     "versus": re.compile(r"if there's an? (.+?) in your opponent's hand", re.I),
     "after": re.compile(r"played an? (.+?) character in the previous round", re.I),
@@ -79,6 +85,12 @@ def _inline(text, kind, clans):
     return re.sub(r"\b" + kind + r"\s*:", label, text, flags=re.I)
 
 
+# Printed text that leaves out what the official description says: Crook Cr's
+# loss is "of the player controlling the opposing character" (every official
+# loss for the card's own player says Backlash, Xantiax or Corrupt).
+CLEARER = {"Night: Vict. Or Def.: -1 Life & Pillz, Min 0": "Night: Vict. Or Def.: -1 Opp Life & Pillz, Min 0"}
+
+
 def annotate(text, clan, url, field):
     """Return parser-ready official text for one ability or bonus."""
     # "+1 Attack / Life Lost" is one ability, not a Day / Night pair.
@@ -97,8 +109,8 @@ def annotate(text, clan, url, field):
     variants = reference.get("conditional_abilities", {}).get(url, {})
     parts = [text]
     if set(variants) == {"day", "night"} and text in variants.values():
-        parts = [variants["day"], variants["night"]]
-    lists = clan_lists(url, "ability") if url else {}
+        parts = [CLEARER.get(v, v) for v in (variants["day"], variants["night"])]
+    lists = {**PRINTED_CLANS.get(url, {}), **clan_lists(url, "ability")} if url else {}
     out = []
     for part in parts:
         for kind in ("versus", "after"):

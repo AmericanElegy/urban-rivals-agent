@@ -24,7 +24,7 @@ from functools import lru_cache, partial
 import numpy as np
 
 from .engine import (PERSISTENT, POST_ROUND, Move, Persistent, State, _apply,
-                     _card_effects, clash)
+                     _card_effects, clash, final_value, per_round, tie_value)
 
 LIFE = {"life_left", "life_lost"}
 PILLZ = {"pillz_left", "pillz_lost"}
@@ -102,7 +102,8 @@ def _finish(met, state, life, pillz, bid, fury):
     if "perfect" in gates:
         margin = np.where(first, contest[0] - contest[1], contest[1] - contest[0])
         need = 1 if met.tune_out else np.where(first, max(1, met.power[0]), max(1, met.power[1]))
-        code = code + 8 * (margin < need)
+        loses_tie = np.where(first, rank[1] > rank[0], rank[0] > rank[1])
+        code = code + 8 * (margin < need + loses_tie)
     damage = [max(0, _apply(met.modifiers(i, "damage"), met.damage[i])) for i in range(2)]
     for c in np.flatnonzero(np.bincount(code)):
         at = np.flatnonzero(code == c)
@@ -135,7 +136,7 @@ def _after(met, state, winner, killshot, perfect, life, pillz, bid, fury, damage
         life[loser] = np.maximum(1, life[loser])
     knocked = [life[i] == 0 for i in range(2)]
     installs = []
-    for owner in range(2):
+    for owner in (loser, winner):
         for e in active[owner]:
             if e.stat not in POST_ROUND or not triggered(owner, e):
                 continue
@@ -165,10 +166,14 @@ def _after(met, state, winner, killshot, perfect, life, pillz, bid, fury, damage
                 else:
                     pillz[t] = np.maximum(0, _modify(pillz[t], amount, e.minimum, e.maximum))
 
+    down, reborn = [x == 0 for x in life], [False, False]
     def tick(t, p):
         if p.life and "life" not in met.cancelled[p.owner]:
-            new = np.maximum(0, _modify(life[t], p.life, p.minimum, p.maximum))
-            life[t] = np.where(knocked[t], life[t], new) if p.life > 0 else new
+            if p.kind == "rebirth":
+                reborn[t] = True
+            else:
+                new = np.maximum(0, _modify(life[t], p.life, p.minimum, p.maximum))
+                life[t] = np.where(knocked[t], life[t], new) if p.life > 0 else new
         if p.pillz and "pillz" not in met.cancelled[p.owner]:
             pillz[t] = np.maximum(0, _modify(pillz[t], p.pillz, p.minimum, p.maximum))
     running = []
@@ -183,7 +188,12 @@ def _after(met, state, winner, killshot, perfect, life, pillz, bid, fury, damage
                 tick(t, slots[slot])
             if fresh is not None:
                 slots[slot] = fresh
+        if reborn[t]:
+            life[t] = np.where(down[t], 1, life[t])
         running.append(tuple(slots[s] for s in sorted(slots)))
+    for t, e in per_round(state):
+        new = np.maximum(0, _modify(pillz[t], e.amount, e.minimum, e.maximum))
+        pillz[t] = np.where((life[0] > 0) & (life[1] > 0), new, pillz[t])
     return life, pillz, tuple(running)
 
 
@@ -304,9 +314,10 @@ def solve(matrix, row_ok, col_ok, iterations=ITERATIONS):
     return p, q, (bottom + top) / 2, (top - bottom) / 2
 
 
-def finished(life):
-    """Side 0's result once a match is over."""
-    return (life[0] > life[1]) + .5 * (life[0] == life[1])
+def finished(life, level=.5):
+    """Side 0's result once a match is over; `level` is that of equal lives
+    (engine.tie_value)."""
+    return (life[0] > life[1]) + level * (life[0] == life[1])
 
 
 def one_by_one(leaf, jobs):
@@ -321,6 +332,7 @@ def tables(state, life, pillz, leaf, cards=None, spread=one_by_one):
     values the next round's boards (the planner uses it to share them out over
     the processor's cores)."""
     n = len(life[0])
+    level = tie_value(state)
     moves = [bids(int(z.max())) for z in pillz]
     shape = (n, len(moves[0][0]), len(moves[1][0]))
     ok = [(b + 3 * f)[None] <= z[:, None] for (b, f), z in zip(moves, pillz)]
@@ -340,7 +352,7 @@ def tables(state, life, pillz, leaf, cards=None, spread=one_by_one):
             for at, l, z, after in outcomes(state, i, j, flat[:2], flat[2:4], flat[4:6], flat[6:]):
                 over = after.round > len(state.players[0].hand)
                 done = np.ones(len(at), bool) if over else (l[0] == 0) | (l[1] == 0)
-                table[index[at[done]]] = finished(l)[done]
+                table[index[at[done]]] = finished(l, level)[done]
                 if not done.all():
                     go = ~done
                     waiting.setdefault(after, []).append(
@@ -469,5 +481,5 @@ def win_chance(state: State, habit=None) -> float:
     """Side 0's win chance on one board, solved to the end."""
     a, b = state.players
     if state.terminal:
-        return float(finished([np.int32(a.life), np.int32(b.life)]))
+        return final_value(state)
     return float(value(state, [[a.life], [b.life]], [[a.pillz], [b.pillz]], habit=habit)[0])

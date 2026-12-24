@@ -20,7 +20,7 @@ import random
 import threading
 import zlib
 
-from .engine import Move, State, resolve
+from .engine import Move, State, final_value as _final, resolve
 
 def _resolve_or_guess(state: State, first: Move, second: Move) -> State:
     """resolve(), or a close guess for a pairing the engine refuses (two Power
@@ -51,12 +51,6 @@ def _resolve_or_guess(state: State, first: Move, second: Move) -> State:
 
 ROLLOUTS = 16
 ITERATIONS = 400
-
-
-def _final(state: State) -> float:
-    """Side-0 result of a finished match: 1 win, 0 loss, .5 tie."""
-    a, b = state.players
-    return 1.0 if a.life > b.life else 0.0 if a.life < b.life else 0.5
 
 
 _HUMAN_POLICY: list = []

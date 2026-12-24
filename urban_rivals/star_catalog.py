@@ -21,7 +21,7 @@ from .card_text import annotate
 # Cards the live game prints differently from the saved official pages:
 # (name, level) -> what changed. An old version with other stats stays known,
 # for recorded matches from before the change.
-LIVE_CHANGES = {        # all confirmed on the official card pages, 23 Dec 2026
+LIVE_CHANGES = {        # all confirmed on the official card pages, 23 and 24 Dec 2026
     ("Dunkelstern", 3): {"damage": 4, "ability": "Repris.: Toxin 1, Min 3"},      # live, 10 Dec 2026
     ("Dunkelstern", 4): {"ability": "Repris.: Consume 1, Min 1"},                 # (was Min 4)
     ("Dark Estalt", 2): {"power": 7, "damage": 2},                                # iClintz, 21 Dec 2026
@@ -41,6 +41,49 @@ LIVE_CHANGES = {        # all confirmed on the official card pages, 23 Dec 2026
     ("Talhia", 3): {"ability": "Dope 3, Max. 3"},                                 # (was Max. 4)
     ("Talhia", 4): {"ability": "Dope 3, Max. 3"},                                 # (was Max. 4)
     ("Dark Carlos", 1): {"ability": "Equalizer: Attack +3"},                      # (was +2)
+    # All 2,515 official pages, re-read on 24 Dec 2026: 15 more cards had changed.
+    ("Baldovino", 4): {"power": 8, "damage": 5, "ability": "-2 Opp Pillz. Min 4", "ability_unlock_level": 4},   # (was 7/4, no ability)
+    ("Kalindra Cr", 3): {"power": 7, "damage": 2, "ability": "+1 Life Per Damage", "ability_unlock_level": 3},   # (was 6/3, no ability)
+    ("Kalindra Cr", 4): {"power": 7},                                             # (was 8/3)
+    ("Behemoth Cr", 3): {"power": 9, "damage": 6, "ability": "Cancel Opp. Pillz & Life Modif.", "ability_unlock_level": 3},   # (was 8/3, no ability)
+    ("Behemoth Cr", 4): {"power": 9, "damage": 8},                                # (was 8/7)
+    ("Scarlacc", 2): {"damage": 4},                                               # (was 1/5)
+    ("Scarlacc", 3): {"power": 9, "damage": 4, "ability": "Victory Or Defeat: Corrosion 1, Min 0", "ability_unlock_level": 3},   # (was 8/5, no ability)
+    ("Death Adder Cr", 4): {"damage": 7},                                         # (was 8/5)
+    ("Captn Rescue Cr", 4): {"ability": "Asymmetry: Stop Opp. Ability"},          # (was Stop Opp. Ability)
+    ("Duchess", 4): {"damage": 4, "ability": "Power And Damage Exchange", "ability_unlock_level": 4},   # (was 4/3, no ability)
+    ("Volkan Cr", 3): {"power": 9, "ability": "Victory Or Defeat: Combust 1, Min 3", "ability_unlock_level": 3},   # (was 6/4, no ability)
+    ("Bender", 2): {"damage": 5},                                                 # (was 2/6)
+    ("Bender", 3): {"power": 7, "damage": 5, "ability": "Power +2", "ability_unlock_level": 3},   # (was 4/6, no ability)
+    ("Dark Kaizerin", 2): {"power": 8, "ability": "-2 Opp Pillz. Min 5"},         # (was 7/2, -2 Opp Pillz. Min 2)
+    ("Dark Kaizerin", 3): {"damage": 4, "ability": "-2 Opp Pillz. Min 5"},        # (was 8/3, -2 Opp Pillz. Min 2)
+    ("Dark Kaizerin", 4): {"damage": 5, "ability": "-2 Opp Pillz. Min 5"},        # (was 8/4, -2 Opp Pillz. Min 2)
+    ("Alekperov", 1): {"ability": "-2 Opp Power, Min 5"},                         # (was -2 Opp Power, Min 6)
+    ("Lapinka", 3): {"power": 9, "damage": 2, "ability": "Victory Or Defeat : +4 Life", "ability_unlock_level": 3},   # (was 3/1, no ability)
+    ("Lapinka", 4): {"ability": "Victory Or Defeat : +4 Life"},                   # (was Victory Or Defeat : +3 Life)
+    ("Buford", 2): {"ability": "Bet > 4 Pillz: -4 Opp. Life Min 3"},              # (was Bet > 4 Pillz: -3 Opp. Life Min 3)
+    ("Zerkov", 4): {"power": 7, "ability": "Victory Or Defeat : +2 Life"},        # (was 8/4, Victory Or Defeat : +1 Life)
+    ("Maelt Riv", 2): {"power": 8},                                               # (was 7/2)
+}
+
+# What a "Day: ..." ability becomes at night. The official pages, saved by day,
+# only say "At night time, this effect will change!"; these were read off the
+# printed cards in videos, at the same level, power and damage as today's card.
+# A "Day: ..." level missing here still does nothing at night, which is wrong.
+NIGHT_HALVES = {        # (name, level, power, damage)
+    ("Nox Ld", 4, 8, 4): "Night: +2 Pillz Max. 12",
+    ("Lyra", 3, 8, 3): "Night: -2 Opp. Life Min 0",
+    ("MKali", 4, 7, 6): "Night: +2 Life",
+    ("Bambino Cr", 3, 8, 3): "Night: Power And Damage + 1",
+    ("Zodiack", 3, 5, 6): "Night: Copy: Opp. Power",
+    ("Donna Luna", 2, 5, 3): "Night: -4 Opp Power, Min 3",
+    ("Dakota Cr", 2, 8, 2): "Night: Revenge: +1 Life Per Damage",
+    ("Djanghost Ld", 4, 5, 6): "Night: -4 Opp Power, Min 4",      # (an older 4/6 had -5, Min 3)
+    ("Serleena", 2, 7, 2): "Night: Revenge: Damage Exchange",
+    ("Schwarz", 2, 8, 2): "Night: Confidence: -2 Opp Pow. & Damage, Min 3",
+    ("Graou", 2, 8, 2): "Night: Reprisal: -2 Opp Damage, Min 0",
+    ("Judge Lynch", 2, 6, 3): "Night: -1 Opp Att. Per Life Left, Min 1",
+    ("Aigwon Noel", 4, 6, 6): "Night: Courage: -4 Opp Power, Min 2",
 }
 
 # Cards newer than the saved official pages (which end at number 2731, 21 Dec
@@ -144,6 +187,9 @@ class StarCatalog:
                 active_ability_text = annotate(raw_ability, clan, page.get("url"), "ability") if ability_unlocked else ""
                 bonus_text = annotate(bonus_text, clan, page.get("url"), "bonus")
                 ability_effects, ability_parsed = _safe_parse_effects(active_ability_text)
+                if active_ability_text.startswith("Day:") and " / " not in active_ability_text:
+                    # Only the effects: the text stays the one the page prints.
+                    ability_effects += parse_effect(NIGHT_HALVES.get((name, level, power, damage), ""))
                 bonus_effects, bonus_parsed = _safe_parse_effects(bonus_text)
 
                 card = Card(

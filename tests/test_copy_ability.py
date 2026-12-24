@@ -18,11 +18,11 @@ class AbilityCopyTests(unittest.TestCase):
         after=resolve(state(a,b),Move(0,0),Move(0,0))
         self.assertTrue(after.players[1].last_won)  # 9 versus 12
 
-    def test_copied_bonus_survives_stop_ability_and_stops_original(self):
+    def test_bonus_that_copied_a_stop_acts_before_the_original(self):
         a=c("a",power=7,ability="Power +4",bonus="Copy: Opp. Ability")
         b=c("b",power=8,ability="Stop Opp. Ability")
         after=resolve(state(a,b),Move(0,0),Move(0,0))
-        self.assertTrue(after.players[1].last_won)  # own +4 was stopped
+        self.assertTrue(after.players[0].last_won)  # own +4 kept (two recorded rounds with a copied Stop)
 
     def test_copy_bonus_is_itself_disabled_by_stop_bonus(self):
         a=c("a",power=7,bonus="Copy: Opp. Ability")

@@ -48,8 +48,7 @@ class OfficialWordingTests(unittest.TestCase):
 
     def test_only_known_cards_are_left_without_their_ability(self):
         left = {e.name for evos in self.catalog._by_name.values() for e in evos if not (e.ability_parsed and e.bonus_parsed)}
-        self.assertLessEqual(left, {"Nemo Cr", "Wendy", "Jed LeRouge", "Gheistling", "Igniss", "BeatsGPT", "Hekate", "Kate",
-                                    "Eklore", "Morphun", "Mr Big Duke", "Fractal", "Administrator", "Genesis"})
+        self.assertLessEqual(left, {"Wendy", "Jed LeRouge", "Gheistling", "BeatsGPT", "Hekate", "Kate", "Fractal", "Genesis"})
 
 
 if __name__ == "__main__":

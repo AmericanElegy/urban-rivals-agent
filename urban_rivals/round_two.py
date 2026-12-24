@@ -12,6 +12,9 @@ a self-play match, every example here is the solved win chance itself.
 The solved boards are stored as States, so the inputs below can change without
 solving anything again. Inputs come from the engine: for every pair of cards
 left, their stats after all abilities and what a win or loss does.
+
+A change of the rules (engine.ENGINE_REVISION) does make the answers old: both
+commands refuse a folder solved under other rules. Start a new one (--folder).
 """
 from __future__ import annotations
 
@@ -27,7 +30,7 @@ import zlib
 import numpy as np
 
 from . import exact
-from .engine import State, _apply
+from .engine import ENGINE_REVISION, State, _apply
 
 FOLDER = Path("local") / "round-two"
 DEFAULT_PATH = Path("local") / "round_two_model.npz"
@@ -218,12 +221,23 @@ def solve_batch(args):
     return out
 
 
+def solved(path):
+    """A file of solved boards, if today's rules made it."""
+    data = pickle.loads(Path(path).read_bytes())
+    if data.get("rules") != ENGINE_REVISION:
+        raise ValueError(f"{path} was solved under other rules ({data.get('rules', 'before v4')}, "
+                         f"now {ENGINE_REVISION}); use a new --folder")
+    return data
+
+
 def generate(hours, workers=10, folder=FOLDER, share=.25, per_file=1600, test_files=2, log=print):
     """Solve boards until the time is up. Files are complete or absent, so a
     stopped run carries on where it was. test-*: hands never trained on."""
     from concurrent.futures import ProcessPoolExecutor
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
+    for path in folder.glob("t*-*.pkl"):
+        solved(path)
     until = time.time() + hours * 3600
     small = 5
     with ProcessPoolExecutor(workers, initializer=_low_priority) as pool:
@@ -239,22 +253,22 @@ def generate(hours, workers=10, folder=FOLDER, share=.25, per_file=1600, test_fi
             jobs = [(zlib.crc32(f"{k}/{b}".encode()), small, test, share) for b in range(per_file // small)]
             rows = [x for part in pool.map(solve_batch, jobs) for x in part]
             partial = path.with_suffix(".part")
-            partial.write_bytes(pickle.dumps({"share": share, "rows": rows}))
+            partial.write_bytes(pickle.dumps({"rules": ENGINE_REVISION, "share": share, "rows": rows}))
             partial.replace(path)
             log(f"{time.strftime('%H:%M')} {path.name}: {len(rows)} situations, "
                 f"{sum(len(r[2]) for r in rows)} boards, {time.time() - began:.0f}s", flush=True)
 
 
 def _inputs_of(path):
-    """One data file as arrays, kept beside it (…-v<VERSION>.npz). Training
+    """One data file as arrays, kept beside it (…-v<VERSION>-<rules>.npz). Training
     boards are there twice, the second time from the other seat with 1 - value
     and a flag: only the opponent is taken to bid like a person, so the two
     are not quite opposite."""
     from .value_model import mirrored
     path = Path(path)
-    kept = path.with_name(f"{path.stem}-v{VERSION}.npz")
+    kept = path.with_name(f"{path.stem}-v{VERSION}-{ENGINE_REVISION}.npz")
     if not kept.exists():
-        data = pickle.loads(path.read_bytes())
+        data = solved(path)
         rows = [(r[0], r[1], r[2], False) for r in data["rows"]]
         if path.name.startswith("train"):
             rows += [(mirrored(t), res[[1, 0, 3, 2]], 1 - v, True) for t, res, v, _ in rows]

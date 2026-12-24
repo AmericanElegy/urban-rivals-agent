@@ -8,7 +8,7 @@ import uuid
 import time
 import unicodedata
 from types import SimpleNamespace
-from .engine import Card, Move, Player, State, parse_effect, resolve
+from .engine import Card, Move, Player, State, final_value, parse_effect, resolve, tie_value
 from .solver import advise
 from .star_catalog import StarCatalog
 from .mode_policy import recommend_move, VALID_MODES
@@ -363,6 +363,12 @@ class Catalog:
             for field in ("ability","bonus"):
                 raw[field] = parse_effect(raw.get(field,""))
             card = Card(**raw)
+            if self.star_catalog is not None:
+                # Its text for the same printed card is the newer one: rebalanced
+                # levels, clan lists without typos, what a "Day:" does at night.
+                same = [e.card for e in self.star_catalog.evolutions(card.name)
+                        if (e.power,e.damage,e.level)==(card.power,card.damage,card.stars)]
+                card = same[-1] if same else card
             key = normalize(card.name)
             identity=(key,card.power,card.damage,card.stars)
             if identity in self.evolutions:
@@ -2206,7 +2212,7 @@ class VisionSession:
                     if not after.terminal:
                         continue
                     us,them=(p.life for p in after.players)
-                    if result is not None and (us==them or (us>them)!=(result=="victory")):
+                    if result is not None and final_value(after)!=(result=="victory"):
                         continue
                     key=(us,them,after.players[0].pillz,after.players[1].pillz)
                     ends.setdefault(key,[]).append((k,o,t,after))
@@ -2251,7 +2257,9 @@ class VisionSession:
                 lives=tuple(side["life"] for side in entry["after"])
             if lives is not None:
                 us,them=lives
-                result="victory" if us>them else "defeat" if us<them else None
+                level=tie_value(self.state)         # Solomon wins on equal lives
+                result=("victory" if us>them or (us==them and level==1) else
+                        "defeat" if us<them or level==0 else None)
         if result is not None:
             self.recorder.finish(self.session_id,self.mode,result)
 

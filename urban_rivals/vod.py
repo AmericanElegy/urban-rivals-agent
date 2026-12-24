@@ -1540,14 +1540,11 @@ class VodScanner:
                 self._read_at[("pillz", side)] = t
 
     @staticmethod
-    def _outcome(us, them, result, after) -> bool:
-        """The match ends after this round with the result shown: a draw on
-        equal lives, else the side with more life wins."""
-        if not after.terminal:
-            return False
-        if result == "draw":
-            return us == them
-        return us != them and (us > them) == (result == "victory")
+    def _outcome(result, after) -> bool:
+        """The match ends after this round with the result shown: the side
+        with more life wins, equal lives are a draw (or Solomon's win)."""
+        from .engine import final_value
+        return after.terminal and final_value(after) == {"victory": 1, "draw": .5, "defeat": 0}[result]
 
     def _final_round(self, result: str, end=None) -> None:
         """Record the match's last round from the board before it, the attack
@@ -1641,11 +1638,11 @@ class VodScanner:
                 if end is not None:
                     if (us, them) != tuple(end):
                         continue
-                    if (after.terminal or result == "draw") and not self._outcome(us, them, result, after):
+                    if (after.terminal or result == "draw") and not self._outcome(result, after):
                         continue
                     fits.append((ours, theirs, after))
                     continue
-                if not self._outcome(us, them, result, after):
+                if not self._outcome(result, after):
                     continue
                 winner = 0 if us > them else 1
                 # On a knock-out the HUD never shows the 0: the result screen

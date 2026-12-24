@@ -18044,7 +18044,7 @@
       "damage": 8,
       "stars": 5,
       "clan": "Piranas",
-      "ability": "Day: Vict. Or Defeat : +1 Pillz And Life / Night: Vict. Or Def.: -1 Life & Pillz, Min 0",
+      "ability": "Day: Vict. Or Defeat : +1 Pillz And Life / Night: Vict. Or Def.: -1 Opp Life & Pillz, Min 0",
       "bonus": "Stop Opp. Bonus"
     },
     {
@@ -22492,6 +22492,51 @@
       "clan": "Oculus",
       "ability": "Infiltrates(Bangers|Dominion|Pussycats|Tolvack|Ulu Watu): Degrowth: Attack +3",
       "bonus": "Infiltrated"
+    },
+    {
+      "name": "Nemo Cr",
+      "power": 7,
+      "damage": 4,
+      "stars": 3,
+      "clan": "Uppers",
+      "ability": "Rebirth 1, Max. 1",
+      "bonus": "-10 Opp Attack, Min 3"
+    },
+    {
+      "name": "Igniss",
+      "power": 8,
+      "damage": 5,
+      "stars": 3,
+      "clan": "GHEIST",
+      "ability": "Versus(Oculus|Sakrohm): Copy: Opp. Damage",
+      "bonus": "Stop Opp. Ability"
+    },
+    {
+      "name": "Administrator",
+      "power": 9,
+      "damage": 8,
+      "stars": 5,
+      "clan": "Leader",
+      "ability": "Hazard",
+      "bonus": "Cancel Leader"
+    },
+    {
+      "name": "Eklore",
+      "power": 9,
+      "damage": 7,
+      "stars": 5,
+      "clan": "Leader",
+      "ability": "-1 Opp. Pillz, Per Round, Min 4",
+      "bonus": "Cancel Leader"
+    },
+    {
+      "name": "Morphun",
+      "power": 9,
+      "damage": 6,
+      "stars": 5,
+      "clan": "Leader",
+      "ability": "+1 Pillz Per Round",
+      "bonus": "Cancel Leader"
     }
   ]
 }

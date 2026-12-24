@@ -5,7 +5,7 @@ import sys
 import time
 from pathlib import Path
 from dataclasses import asdict
-from .engine import resolve, legal_moves
+from .engine import final_value, resolve, legal_moves
 from .io import load_state
 from .solver import advise
 
@@ -234,8 +234,7 @@ def main():
                                       "moves": [asdict(a), asdict(b)],
                                       "life": [p.life for p in current.players],
                                       "pillz": [p.pillz for p in current.players]}))
-                a, b = current.players
-                outcomes[0 if a.life > b.life else 1 if a.life < b.life else 2] += 1
+                outcomes[{1: 0, 0: 1}.get(final_value(current), 2)] += 1
             print(json.dumps({"wins": outcomes[0], "losses": outcomes[1], "draws": outcomes[2],
                               "seconds": time.perf_counter() - start,
                               "opponent": "uniform legal random; not a strength benchmark"}))

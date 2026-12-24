@@ -1,4 +1,4 @@
-# Handoff: Urban Rivals Advisor (as of 2026-12-23)
+# Handoff: Urban Rivals Advisor (as of 2026-12-24)
 
 Read this first in a new chat. It lists where things stand, the rules, and what's next.
 
@@ -49,7 +49,7 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
   - a missed opponent lead no longer silences the whole next round;
   - card data: Dunkelstern and Dark Kalaa changed in the live game (`LIVE_CHANGES` in `star_catalog.py`); Cooak, Taurite, Zet, Dark Solomon and Dark Carlos had wrong ability or bonus text. 83 cards seen live were compared with our data (`local/vod-tools/card_text_check.py`).
 - Also fixed on 2026-12-13: 11 cards whose ability the Advisor silently ignored because of the official wording (Dark Fridlia, Dark Majestic, Dark Mandrak, Dark Radden, Wachtmann, Hypnos, Pepo Brahms, Cynosine, Zalindra, Senestra, Griffonmor Cr). 18 more recorded rounds replay, none broke. "Defeat: +1 Life Per Damage" rests on the official text only; no recorded round tests it yet.
-  - Still ignored: "Versus" cards whose clan list isn't in our data (Igniss, Jed LeRouge, Wendy, Gheistling, BeatsGPT), seven Leaders (Hekate, Kate, Eklore, Morphun, Fractal, Administrator, Mr Big Duke), Nemo Cr's Rebirth and Genesis. `tests/test_official_wording.py` lists them.
+  - Still ignored (fewer since 24 Dec, see below): "Versus" cards whose clan list isn't in our data (Jed LeRouge, Wendy, Gheistling, BeatsGPT), Hekate, Fractal, Kate (nothing to model) and Genesis. `tests/test_official_wording.py` lists them.
   - A Copy that copies another Copy is now followed, and two Damage Imposes swap: all 11 recorded rounds with one replay. For pairings still unproven (two Exchanges, Impose with Exchange) the planner estimates instead of giving no advice for the round (`_resolve_or_guess`).
   - The 285 rounds that still don't replay are mostly cards that changed after the video. `local/vod-tools/why_not.py "Card name"` shows the engine's result next to the screen's. All live rounds replay.
 - Fixed on 2026-12-14, from the user's morning match (**the server the user runs was started 2026-12-13 08:28, so it has none of this, nor the faster `774dba9`, until it is restarted**):
@@ -124,6 +124,24 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
 - iClintz's robots.txt blocks AI crawlers: don't check cards there in bulk.
 - `local/round-two` files made before 09:00 on 23 Dec (train-00001 to 00004, test-00000) used the old rules; the frozen code there has the new ones since.
 
+## Rules checked against every card text and all recorded rounds (2026-12-24)
+All 612 kinds of card text were compared with the engine; 33 suspected errors were then tested against the official words and the recorded rounds. Tests: `tests/test_rules_dec24.py`. Recorded rounds that replay: 3,174 before, 3,210 now (40 gained, 4 lost: three have wrong stored data, b9152303 round 4 is unexplained).
+- **Order of Stops:** a bonus's "Stop Opp. Ability" comes before an ability's, an ability's "Stop Opp. Bonus" before a bonus's, and a stopped Stop does nothing. The earlier order was wrong in both cases (about 25 recorded rounds, two live).
+- A Leader's Team effect survives a Stop. "Cancel Opp. Life/Pillz Modif." silences a new Poison, Heal, ... for one round instead of deleting it. Perfect also counts a pill that avoids a lost tie. The loser's end-of-round effects come first, whichever seat (a best guess; two rounds rule out winner first).
+- On official words only, no recorded round: Perfection and Fatal Killshot kept their condition, two Leaders switch off hand-wide abilities too, Solomon wins on equal life, Memento (abilities only, also as second condition), Nemo Cr's Rebirth, Morphun, Eklore, Mr Big Duke, Administrator (his team's abilities count as none), a copied "Stop:" effect.
+- **Night abilities:** the pages show only the current half. 13 levels were read off videos (`NIGHT_HALVES`); the other lone "Day:" abilities still do nothing at night, without a warning.
+- Not modelled: Fractal (Limitless), Hekate (Overdose), Genesis (a fifth round), and the clan lists of BeatsGPT 4, Wendy 2, Jed LeRouge 5, Gheistling 3. Unproven, left alone: two Exchanges, Impose against Exchange, the life after Reanimate, coming back from a knock-out by a life loss, an Oculus joining Leaders.
+- **All 2,515 official pages were re-read on 24 Dec** (the user agreed, through their Chrome): 15 cards had changed since November (22 levels, in `LIVE_CHANGES`), no new cards.
+- `ENGINE_REVISION` is v4. Boards solved under other rules (`local/round-two/*.pkl`) are refused for training; `candidate-1` still comes from the old rules and habit share .25.
+
+## Round 1 solved exactly is worth little (2026-12-24)
+On 150 real openings the exact solution beat the network's shown move by +0.49 (+-.20) points of win chance (leading +.70, answering +.31), for 80-100 processor-seconds leading and 25 answering. Not worth it live.
+
+## Habits of real opponents (first look, 2026-12-24; the study is still to do)
+- **EFC is the user's goal**, tournaments a distant second.
+- In the user's own EFC matches, opponents who play first bet 0 pillz in 50% (+-9) of 105 rounds (79 matches). **This is not an EFC habit in general:** most video rows are EFC too (their `mode` says `vod`; the source title says EFC), and there it is 25-29% for every video maker. So it is a reading error, the players at the user's rank, or a reaction to the deck. Answering is 27%, like the videos.
+- 4-star openers get 0 pillz in 24% when leading, 3% when answering. Cards without an active bonus and cards with a Stop get 0 no more often than others.
+
 ## First session on the new planner (2026-12-23, 15:21-16:31)
 - 22 matches: 14 won, 6 lost, 2 results not read. Before that day's restart the live record was about even or below, but this is one session.
 - **Reading fixes from its frames** (not live-tested yet; replaying the session's saved frames, 19 matches, gave advice in 62 rounds instead of 58, up to 14 s earlier, lost none, and recorded 44 rounds completely instead of 36):
@@ -164,7 +182,7 @@ The user flagged 21:20:18 because the suggestion came slowly: the match's first 
 - Until a run had read its first board, each frame was searched twice for the older bottom-round layout (2 s idle, 4-5 s live). Not any more once both hearts of the current client are seen; menus are searched one frame in three.
 - The cards are dealt seconds before the first YOUR TURN. After a "Waiting" answer the bridge reads them ahead (`look_ahead`), for the OCR's memory only, and stops when the next frame is waiting (at most two whole looks a match, or 8 s of cut-short ones).
 - The live server uses 4 threads per text model and runs a notch above normal priority. Batch jobs and tests keep 2 threads.
-- Measured on a real server on a spare port, opening of the 21:19 match, 10 of 12 processor threads kept busy: 12.2 s of reading before, 3.3 s now, same advice. **Not confirmed live yet:** compare `read` in `local/advisor-frames/readings.jsonl`.
+- Measured on a real server on a spare port, opening of the 21:19 match, 10 of 12 processor threads kept busy: 12.2 s of reading before, 3.3 s now, same advice. **Confirmed live on 24 Dec:** the first advice of a match was read in 2.8 s (median; 1.5-4.8), against 4.6 s and 6-9 s the day before.
 - A replay or bridge check of advice must run from the main folder (the networks are there): from `ur-dev` it falls back to simulations, slower and with other advice.
 
 ## Next steps
