@@ -37,6 +37,17 @@ async function updateHud(tabId, recommendation) {
   } catch {}
 }
 
+async function warnHud(tabId, text) {
+  try {
+    await injectOverlay(tabId);
+    await chrome.scripting.executeScript({
+      target: { tabId },
+      func: (message) => window.__urAgentOverlay?.showWarning?.(message),
+      args: [text],
+    });
+  } catch {}
+}
+
 async function showFlagButton(tabId) {
   try {
     await injectOverlay(tabId);
@@ -185,6 +196,11 @@ async function loop(activeRun) {
         return;
       }
       status = `ADVISOR: paused (${error.message}); retrying ${failures}/${ADVISOR_RETRIES}`;
+      if (failures >= 3) {
+        activeRun.lastTip = null;
+        activeRun.paused = true;
+        await warnHud(activeRun.tabId, "Advisor paused: no advice right now");
+      }
       if (!activeRun.posting && Date.now() - activeRun.answered < KEEP_RUN_MS) {
         await delay(3000);
         continue;
@@ -277,13 +293,20 @@ async function step(activeRun) {
   if (activeRun.advisor) {
     // Keep the last suggestion on the popup between frames: the frame-by-frame
     // status alone changes every couple of seconds.
-    if (result.recommendation) activeRun.lastTip = result.status;
+    if (result.warning || result.clear) activeRun.lastTip = null;
+    else if (result.recommendation) activeRun.lastTip = result.status;
     else if (/match ended/i.test(result.status || "")) activeRun.lastTip = null;
     else if (activeRun.lastTip) status = prefix + activeRun.lastTip.replace(/^Advisor:\s*/, "Last suggestion: ") + " (watching for your next turn)";
   }
   if (result.recommendation) {
     await updateHud(tab.id, result.recommendation);
+  } else if (result.warning && activeRun.advisor) {
+    await warnHud(tab.id, result.warning);
+  } else if (activeRun.advisor && (result.clear || activeRun.paused)) {
+    // An earlier round's advice, or a pause that is over.
+    await clearHud(tab.id);
   }
+  activeRun.paused = false;
   const action = validateAction(result, frame);
   if (action) {
     if (!activeRun.execute) {

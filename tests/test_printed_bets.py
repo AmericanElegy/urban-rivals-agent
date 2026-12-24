@@ -118,6 +118,50 @@ class PrintedBetTests(unittest.TestCase):
         for card, seen in ((found.players[0].hand[3], ("Scylla Cr", 6, 3, 2)), (found.players[1].hand[1], ("Caballine", 8, 2, 2))):
             self.assertEqual((card.name, card.power, card.damage, card.stars), seen)
 
+    def test_the_hud_in_a_window_of_another_size(self):
+        # Live, 23 Dec 2026: the window grew to 1767 wide in round 2. The cards
+        # grow with it, the HUD does not: no life was read again, no advice given.
+        reader, board = self.board("browser_dec26_big_window.jpg")
+        self.assertAlmostEqual(reader._hud_zoom(board), 1318 / 1767, delta=.03)
+        self.assertIs(reader.day(board), True)
+        found = reader.board(board, allow_mid_match=True)
+        self.assertEqual((found.state.round, found.state.leader, found.observed_card), (3, 1, 2))
+        self.assertEqual([(p.life, p.pillz, p.used) for p in found.state.players], [(10, 11, (2, 3)), (11, 12, (0, 1))])
+        # Also without the full-size capture.
+        reader.capture, reader._zoom_cache, reader._hud_cache = None, None, None
+        self.assertEqual(reader.read_resources(board.copy()),
+                         {"our_life": 10, "our_pillz": 11, "opponent_life": 11, "opponent_pillz": 12})
+        reader, board = self.board("browser_dec26_small_window.jpg")
+        self.assertEqual(reader._hud_zoom(board), 1)
+        self.assertEqual(reader.read_resources(board),
+                         {"our_life": 14, "our_pillz": 10, "opponent_life": 13, "opponent_pillz": 12})
+
+    def test_the_hud_in_a_full_4k_window(self):
+        # Made from the frame above: the board enlarged, the HUD's pixels kept.
+        reader, board = self.board("browser_dec26_big_window.jpg")
+        small = reader.capture
+        W, H = 3840, round(3840 * small.height / small.width)
+        big = small.resize((W, H))
+        w, h = small.size
+        top, side = round(.1 * h), w // 2
+        big.paste(small.crop((0, 0, side, top)), (0, 0))
+        big.paste(small.crop((side, 0, w, top)), (W - (w - side), 0))
+        big.paste(small.crop((side, h - top, w, h)), (W - (w - side), H - top))
+        reader.capture = big
+        self.assertEqual(reader.read_resources(big.resize((1318, 744))),
+                         {"our_life": 10, "our_pillz": 11, "opponent_life": 11, "opponent_pillz": 12})
+
+    def test_the_older_clients_larger_hud_still_reads(self):
+        reader, board = self.board("forfeit_partial_round4.png")
+        self.assertGreater(reader._hud_zoom(board), 1)
+        self.assertEqual(reader.read_resources(board),
+                         {"our_life": 10, "our_pillz": 0, "opponent_life": 3, "opponent_pillz": 6})
+
+    def test_the_hud_at_its_usual_size_is_left_alone(self):
+        for name in ("browser_dec26_club_over_title.jpg", "browser_dec26_we_lead_r2.jpg", "browser_dec26_green_hud.jpg"):
+            reader, board = self.board(name)
+            self.assertEqual(reader._hud_zoom(board), 1, name)
+
     def test_a_name_read_faintly_beside_a_club_name(self):
         reader, board = self.board("browser_dec26_faint_title.jpg")
         hand = reader.board(board, allow_mid_match=True).state.players[1].hand

@@ -70,6 +70,66 @@ class BetPlacedTests(unittest.TestCase):
         self.assertEqual(self.session.state.players[0].life, 11)       # the bad board is not kept
         self.assertEqual(self.advised, [7, 7])
 
+    def unread(self, round_no):
+        def fail(*a, **k):
+            self.reader.round_seen = self.reader.round_now = round_no
+            raise vision.RecognitionError("our_life: unreadable")
+        self.reader.board = fail
+        return self.session.step(None)
+
+    def test_an_unread_round_does_not_show_the_last_rounds_advice(self):
+        # Live, 23 Dec 2026: round 2's card stayed up all through round 3.
+        self.reader.round_seen = 2
+        self.run_boards(board(7))
+        same = self.unread(2)
+        self.assertEqual(same["recommendation"]["round"], 2)            # a hidden frame of the same round
+        self.assertNotIn("warning", same)
+        frames = [self.unread(3) for _ in range(3)]
+        self.assertFalse(any("recommendation" in f for f in frames))
+        self.assertTrue(all(f["clear"] for f in frames))                # the old advice comes down at once
+        self.assertEqual(["warning" in f for f in frames], [False, False, True])
+        self.assertIn("round 3", frames[-1]["warning"])
+        self.reader.round_scene = lambda image: False
+        self.reader.text = lambda *a, **k: "CONFIRM THE STAKE"
+        self.reader.raised_title = lambda *a, **k: ""
+        with mock.patch.object(self.session, "_last_round_lead", lambda image: None):
+            panel = self.session.step(None)
+        self.assertNotIn("recommendation", panel)
+        self.assertIn("stake panel open", panel["status"])
+        self.assertIn("round 3", panel["warning"])
+        self.reader.round_scene = lambda image: True
+        later = replace(START, round=3, leader=1, players=(replace(START.players[0], used=(1, 3)),
+                                                          replace(START.players[1], used=(2, 1))))
+        self.boards = [board(5, later)]
+        def read(*a, **k):
+            self.reader.round_seen = self.reader.round_now = 3
+            return self.boards.pop(0)
+        self.reader.board = read
+        self.assertEqual(self.session.step(None)["recommendation"]["round"], 3)
+        self.assertNotIn("warning", self.unread(4))                     # counted from the start again
+
+    def test_advice_stays_while_the_round_number_is_hidden(self):
+        # The board reader then guesses the next round; it must not count as seen.
+        self.reader.round_seen = 2
+        self.run_boards(board(7))
+        def fail(*a, **k):
+            raise vision.RecognitionError("card moving")
+        self.reader.board = fail
+        for _ in range(4):
+            res = self.session.step(None)
+            self.assertEqual(res["recommendation"]["round"], 2)
+            self.assertNotIn("warning", res)
+
+    def test_the_end_of_a_match_takes_everything_down(self):
+        self.session.WARN_AFTER = 2
+        self.assertNotIn("warning", self.unread(4))
+        self.assertIn("warning", self.unread(4))                        # no board of this match was read
+        self.reader.round_scene = lambda image: False
+        self.reader.text = lambda *a, **k: "DEFEAT PLAY AGAIN"
+        self.assertTrue(self.session.step(None)["clear"])
+        self.reader.round_scene = lambda image: True
+        self.assertNotIn("warning", self.unread(1))
+
     def test_a_round_is_recorded_once_when_a_failed_frame_puts_the_board_back(self):
         # Live, 17 Dec 2026: the round was written, the frame then failed and
         # the earlier board came back, so the next frame wrote it again.

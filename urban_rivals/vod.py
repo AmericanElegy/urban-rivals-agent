@@ -2182,11 +2182,16 @@ class AdvisorReader(CanvasReader):
             if self.layout == "bottom":
                 return None
             return super().board(image, previous, submitted, allow_mid_match)
+        self.modern.round_now = None
         try:
             board = self.modern.board(canvas, previous, submitted, allow_mid_match)
         except RecognitionError:
             self._miss()
             raise
+        finally:
+            self.round_now = self.modern.round_now
+            if self.round_now is not None:
+                self.round_seen = self.round_now
         if board is None:
             self._miss()
         else:

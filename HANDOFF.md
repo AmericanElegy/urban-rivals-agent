@@ -150,6 +150,13 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
 - The advice was 0 pillz every round, all followed. In round 2 the pick (Jean 0) was the weakest of four equal moves against usual bids. **Tested, no change:** on 5,860 real decisions (1,350 matches) taking the likeliest move of the mix beat every other rule: random from the mix -0.75 (±0.46), best against the mix -1.07 (±0.75), best against usual bids -1.58 (±0.78) points per decision.
 - A new board takes 2-4 s to read on an idle PC (9 s live in this match); it is not a warm-up cost.
 
+### Evening match, 23 Dec 21:39 (one match, lost 2-3)
+
+- The game window was resized in round 2 (1319, then 848, then 1767 wide). Cards scale with the window, but the browser client draws the HUD (life, pillz) at a fixed pixel size, so no life was read again and rounds 3 and 4 got no advice. The HUD's scale is now measured on both hearts and its corners are redrawn at reading size (`_hud_zoom`, `_hud_at_reading_size`).
+- Meanwhile round 2's advice stayed on screen. Round 3 was a certain win (Jean, 0 pillz; checked by brute force against all 23 replies). Advice now carries its round: an older round's is taken down (`clear`), and after 3 unread boards of a round the HUD says so (`warning`). "Advisor paused" shows after 3 failed captures and goes when they work again. **Needs the server restarted and the extension reloaded.**
+- `round_seen` is only set from a printed round number, never a guessed one; otherwise a hidden "ROUND n" takes good advice down.
+- Rounds 2-4 were added to `matches.jsonl` from the replay (`local/vod-tools/rerecord_1223_big_window.py`).
+
 ## Next steps
 0. **New model, trained on realistic hands: finished 2026-12-13, tied, not live.** Over 3,993 fresh deals it scored 50.0% (+-1.0) against the live model; against human-style play it scored 76.6% and the live model 78.1% (+-1.4 each, 1,495 deals). `real-check` on the same 6,274 real moves was mixed: same card 51.9% vs 52.6% for the live model, average bid gap 1.80 vs 1.78, rounds won when its card was played 53.0% vs 52.3%. So realistic hands did not lift it either; don't repeat this run without changing the model or its inputs. Files in `local/realhands/` (`bigduel.log`, `real-check-live.json`, `real-check-new.json`).
    - **Heavy jobs pause while the user plays:** start them with `python local/vod-tools/yield_to_play.py <command>`. The training ran during live matches and readings came every 3-4 s instead of about 2 (12 matches, none with all four rounds recorded).

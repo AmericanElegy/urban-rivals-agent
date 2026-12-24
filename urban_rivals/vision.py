@@ -570,7 +570,92 @@ class CanvasReader:
             lives.append(seen.pop())
         return tuple(lives)
 
+    # The board grows with the window, the browser client's HUD does not: its
+    # heart is 17 pixels wide at any size from 1318 up. Offsets of the heart's
+    # centre from their (top) and our (bottom) edge, in heart widths.
+    HEART=17
+    HEART_EDGE={"opponent":1.6,"our":1.76}
+
+    def _hud_source(self,image):
+        capture=getattr(self,"capture",None)
+        if (capture is not None and capture.width>=image.width
+                and abs(capture.width/capture.height-image.width/image.height)<.02):
+            return capture
+        return image
+
+    def _hud_zoom(self,image):
+        """How large the HUD is drawn against the size it is read at (1 on a
+        1318-wide window, .75 on a 1767-wide one, where nothing was read from
+        the resize to the end of the match, live 23 Dec 2026). Measured on both
+        players' hearts, which must agree; else as last seen in this window."""
+        cached=getattr(self,"_zoom_cache",None)
+        if cached and cached[0] is image:
+            return cached[1]
+        import cv2
+        import numpy as np
+        source=self._hud_source(image)
+        frame=np.asarray(source.convert("RGB")).astype(int)
+        H,W=frame.shape[:2]
+        r,g,b=frame[...,0],frame[...,1],frame[...,2]
+        red_or_lit=(((r>190)&(g<70)&(b<80))|((r<80)&(g>130)&(g<185)&(b>235))
+                    |((g>190)&(r<120)&(b<90))).astype(np.uint8)
+        full=self.HEART*W/1318
+        widths=[]
+        for side,x1,x2,y1,y2 in (("opponent",.05,.5,0,.09),("our",.5,.95,.91,1)):
+            part=red_or_lit[int(y1*H):int(y2*H),int(x1*W):int(x2*W)]
+            _,_,stats,_=cv2.connectedComponentsWithStats(part)
+            found=[]
+            for x,y,w,h,area in stats[1:]:
+                if not (.3*full<=w<=1.4*full and .7*w<=h<=1.15*w and area>=.62*w*h):
+                    continue
+                centre=int(y1*H)+y+h/2
+                edge=centre if side=="opponent" else H-centre
+                if abs(edge/w-self.HEART_EDGE[side])<=.45:
+                    found.append(w)
+            if len(found)==1:
+                widths.append(found[0])
+        seen=getattr(self,"_zoom_seen",None)
+        zoom=seen[1] if seen and seen[0]==source.size else 1.0
+        if len(widths)==2 and max(widths)<=1.2*min(widths):
+            zoom=max(widths)/full
+            if abs(zoom-1)<=.07:
+                zoom=1.0
+            self._zoom_seen=(source.size,zoom)
+        self._zoom_cache=(image,zoom)
+        return zoom
+
+    def _hud_at_reading_size(self,image,zoom):
+        """The frame with its HUD corners (theirs top left, the clock top
+        right, ours bottom right) redrawn at the size they are read at."""
+        from PIL import Image
+        cached=getattr(self,"_hud_cache",None)
+        if cached and cached[0] is image:
+            return cached[1]
+        source=self._hud_source(image)
+        W,H=source.size
+        w,h=image.size
+        drawn=image.convert("RGB").copy()
+        for x1,x2,y1,y2,ax,ay in ((0,.5,0,.1,0,0),(.5,1,0,.1,1,0),(.5,1,.9,1,1,1)):
+            box=((ax+(x1-ax)*zoom)*W,(ay+(y1-ay)*zoom)*H,(ax+(x2-ax)*zoom)*W,(ay+(y2-ay)*zoom)*H)
+            if box[0]<0 or box[1]<0 or box[2]>W or box[3]>H:
+                continue
+            left,top=round(x1*w),round(y1*h)
+            size=(round(x2*w)-left,round(y2*h)-top)
+            drawn.paste(source.resize(size,Image.BICUBIC,box=box).convert("RGB"),(left,top))
+        self._hud_cache=(image,drawn)
+        return drawn
+
     def read_resources(self,image):
+        if self.GREY_PLAYED and hasattr(image,"convert"):
+            zoom=self._hud_zoom(image)
+            if zoom!=1:
+                # The boxes below would cut or miss numbers of another size.
+                located=self._located_resources(self._hud_at_reading_size(image,zoom))
+                if located is not None:
+                    return located
+                if zoom<1:
+                    raise RecognitionError(f"Life and pillz are unreadable (HUD at {zoom:.2f} of its usual size)")
+                # The larger HUD of the older client: as it always was read.
         if getattr(self,"_icons_hud",False):
             # This window has the Dec 2026 HUD: the reference boxes miss it
             # every frame, and failing through them cost ~2 s a frame.
@@ -1225,6 +1310,17 @@ class CanvasReader:
 
     def day(self,image):
         """False for the blue night moon, True for the yellow day icon, else None."""
+        if self.GREY_PLAYED and hasattr(image,"convert"):
+            zoom=self._hud_zoom(image)
+            if zoom!=1:
+                kept,self.hud_scale=getattr(self,"hud_scale",1.0),1.0
+                try:
+                    return self._day(self._hud_at_reading_size(image,zoom))
+                finally:
+                    self.hud_scale=kept
+        return self._day(image)
+
+    def _day(self,image):
         if self._night_moon(image):
             return False
         import numpy as np
@@ -1447,6 +1543,7 @@ class CanvasReader:
                 return CanvasReader.board(self,image,previous,submitted,allow_mid_match)
             except RecognitionError as error:
                 if "we hold the initiative" in str(error):
+                    self.round_now=None         # not a board of ours to read
                     return None
                 raise
             finally:
@@ -1472,6 +1569,8 @@ class CanvasReader:
             # the session on a short animation. Known short clocks still stop.
             return None
         round_no=int(match[1]) if match else previous.round+1
+        if match:       # as printed, not guessed: of this YOUR TURN board, readable or not
+            self.round_seen=self.round_now=round_no
         if previous is None and round_no!=1 and not allow_mid_match:
             raise RecognitionError("Start recognition at round 1 before any card is played")
         if allow_mid_match and previous is not None and round_no<previous.round:
@@ -1959,6 +2058,8 @@ class VisionSession:
             hud=self.reader.read_resources(image)
         except (RecognitionError,ValueError):
             return None
+        if (hud["our_life"],hud["opponent_life"])!=tuple(p.life for p in state.players):
+            self.reader.round_seen=4        # round 3 is over: its advice is too
         title=normalize(self.reader.text(image,(.12,.08,.55,.3),.8)) if hasattr(self.reader,"text") else ""
         # A raised card's title sits above the other cards' (y about .09
         # against .155), clear of the panel.
@@ -2025,7 +2126,8 @@ class VisionSession:
                 moves[(rec.card_index,rec.pillz,rec.fury)]=rec
             if len(moves)==1:
                 rec=next(iter(moves.values()))
-                self._last_recommendation=rec.to_dict()
+                self._last_recommendation={**rec.to_dict(),"round":4}
+                self.reader.round_seen=4
                 board=next(iter(boards))
                 result={"status":f"Advisor: {rec.reason}","round":4,
                         "cards":[[c.name for c in p.hand] for p in board.players],
@@ -2149,6 +2251,8 @@ class VisionSession:
         self.state=self.submitted=None
         self._finished=False
         self._last_recommendation=None
+        self._unread=0
+        self.reader.round_seen=None
         self.board_candidate=self.board_candidate_at=None
         if hasattr(self.reader,"initial_hand"):
             self.reader.initial_hand=None
@@ -2211,10 +2315,42 @@ class VisionSession:
             raise
         except ValueError as error:
             self.state,self.observed=kept
-            res={"status":f"Advisor: frame not readable ({error}); waiting","action":None}
-            if getattr(self,"_last_recommendation",None) is not None:
-                res["recommendation"]=self._last_recommendation
-            return res
+            return self._unreadable(error)
+
+    def _advice(self):
+        """The last advice, unless a later (or another match's) round is on."""
+        advice=getattr(self,"_last_recommendation",None)
+        seen=getattr(self.reader,"round_seen",None)
+        if advice is None or None not in (seen,advice.get("round")) and advice["round"]!=seen:
+            return None
+        return advice
+
+    def _with_advice(self,res):
+        """The answer with this round's advice, or word to take an older one down."""
+        advice=self._advice()
+        if advice is not None:
+            return {**res,"recommendation":advice}
+        return {**res,"clear":True} if getattr(self,"_last_recommendation",None) is not None else res
+
+    WARN_AFTER=3
+
+    def _unreadable(self,error):
+        """Advisor: a board that does not read. This round's advice stays up;
+        an earlier round's does not, and after a few such frames the player is
+        told (live 23 Dec 2026: round 2's card and its 86% stayed on screen
+        through an unread round 3 that had a certain win)."""
+        res={"status":f"Advisor: frame not readable ({error}); waiting","action":None}
+        seen=getattr(self.reader,"round_seen",None)
+        if self._advice() is not None or (self.state is not None and seen in (None,self.state.round)):
+            return self._with_advice(res)
+        res=self._with_advice(res)
+        if seen!=getattr(self,"_unread_round",None):
+            self._unread,self._unread_round=0,seen
+        self._unread=getattr(self,"_unread",0)+1
+        if self._unread>=self.WARN_AFTER:
+            where=f"round {seen}" if seen else "this board"
+            res["warning"]=f"Can't read {where}: no advice yet, play it yourself"
+        return res
 
     def _step(self,image):
         # Avoid a full-screen detector pass before a complete round-board read.
@@ -2263,7 +2399,9 @@ class VisionSession:
                 # match instead of ending the run (no requeue either way).
                 if self.state is not None:
                     self._next_match()
-                return {"status":"Advisor: match ended; waiting for the next match","action":None}
+                self._unread=0
+                self.reader.round_seen=None
+                return {"status":"Advisor: match ended; waiting for the next match","action":None,"clear":True}
             return {"status":"Match ended; no automatic requeue", "stop":True}
         stake="confirmthestake" in norm
         if self.phase=="board":
@@ -2272,29 +2410,31 @@ class VisionSession:
                     lead=self._last_round_lead(image)
                     if lead is not None:
                         return lead
-                    res={"status":"Advisor: stake panel open; waiting for next round","action":None}
-                    if getattr(self,"_last_recommendation",None) is not None:
-                        res["recommendation"]=self._last_recommendation
-                    return res
+                    status="Advisor: stake panel open; waiting for next round"
+                    if self.state is not None and (getattr(self.reader,"round_seen",None) or 0)>self.state.round:
+                        return {**self._unreadable("the round before this panel was not read"),"status":status}
+                    return self._with_advice({"status":status,"action":None})
                 raise RecognitionError("Unexpected open stake panel; close it before starting")
             if self.advisor and not self.execute:
                 # The Advisor never clicks, so a frame caught mid-animation is
                 # skipped rather than ending the run; Auto-Play still stops.
+                self.reader.round_now=None
                 try:
                     board=self.reader.board(image,self.state,self.submitted,allow_mid_match=True)
                 except RecognitionError as error:
                     self.board_candidate=None
                     self._note_round3_hud(image)
-                    res={"status":f"Advisor: frame not readable ({error}); waiting","action":None}
-                    if getattr(self,"_last_recommendation",None) is not None:
-                        res["recommendation"]=self._last_recommendation
-                    return res
+                    return self._unreadable(error)
             else:
                 board=self.reader.board(image,self.state,self.submitted)
             if board is None:
                 self.board_candidate=None
                 self._note_round3_hud(image)
-                return {"status":"Waiting for a readable YOUR TURN board", "action":None}
+                res={"status":"Waiting for a readable YOUR TURN board", "action":None}
+                if self.advisor and not self.execute and getattr(self.reader,"round_now",None) is not None:
+                    unread=self._unreadable("cards still moving")
+                    res.update({k:unread[k] for k in ("warning","clear") if k in unread})
+                return res
             if self.awaiting_round==board.state.round:
                 return {"status":"Waiting for round submission receipt", "action":None}
             if (self.advisor and not self.execute and self.state is not None
@@ -2315,10 +2455,7 @@ class VisionSession:
                     return {"status":"Waiting for a second matching board reading", "action":None}
                 self.board_candidate=None
             elif self.advisor and self._bet_just_placed(board):
-                res={"status":"Advisor: bet placed; waiting for the round","action":None}
-                if getattr(self,"_last_recommendation",None) is not None:
-                    res["recommendation"]=self._last_recommendation
-                return res
+                return self._with_advice({"status":"Advisor: bet placed; waiting for the round","action":None})
             if (self.recorder is not None and self.state is not None
                     and board.state.round==self.state.round+1
                     and not (board.state.round==4
@@ -2334,7 +2471,10 @@ class VisionSession:
             if not self.execute:
                 if self.advisor:
                     rec = recommend_move(self.state, side=0, observed_card=board.observed_card, mode=self.mode)
-                    self._last_recommendation = rec.to_dict()
+                    self._last_recommendation = {**rec.to_dict(),"round":self.state.round}
+                    self._unread=0
+                    # Its round may have been guessed, with "ROUND n" hidden.
+                    self.reader.round_seen=self.state.round
                     return {"status":f"Advisor: {rec.reason}", "round":self.state.round,
                             "cards":[[c.name for c in p.hand] for p in self.state.players],
                             "board":board_summary(self.state,board.observed_card),

@@ -197,10 +197,14 @@ test("a tab hidden for a moment keeps the Advisor's run, a long pause does not",
   const g={x:100,y:100,width:1000,height:562,viewportWidth:1920,viewportHeight:900};
   const frames=[];
   const stops=[];
+  const shown=[];
+  let warning;
+  let clear;
+  let cleared=0;
   globalThis.chrome={
     tabs:{query:async()=>[tab],get:async()=>tab,captureVisibleTab:async()=>"data:image/png;base64,cGl4ZWxz"},
     windows:{get:async()=>({focused:true})},
-    scripting:{executeScript:async()=>{if(!visible)hiddenChecks++;return [{result:visible?g:null}];}},
+    scripting:{executeScript:async({func,args})=>{if(/hideRecommendation/.test(String(func)))cleared++;if(typeof args?.[0]==="string")shown.push(args[0]);if(!visible)hiddenChecks++;return [{result:visible?g:null}];}},
     debugger:{attach:async()=>{throw new Error("Advisor must not attach input");},onDetach:{addListener:()=>{}}},
     runtime:{getURL:path=>"chrome-extension://test/"+path,onMessage:{addListener:handler=>{listener=handler;}}}
   };
@@ -209,7 +213,7 @@ test("a tab hidden for a moment keeps the Advisor's run, a long pause does not",
     const body=JSON.parse(options.body);
     if(endpoint.endsWith("/stop")){stops.push(body.run_id);return {ok:true};}
     frames.push(body);
-    return {ok:true,json:async()=>({status:"Waiting for a readable YOUR TURN board",action:null,sequence:body.sequence,run_id:body.run_id})};
+    return {ok:true,json:async()=>({status:"Waiting for a readable YOUR TURN board",warning,clear,action:null,sequence:body.sequence,run_id:body.run_id})};
   };
   const originalTimeout=globalThis.setTimeout;
   const originalNow=Date.now;
@@ -236,6 +240,17 @@ test("a tab hidden for a moment keeps the Advisor's run, a long pause does not",
     assert.equal(back.run_id,run);
     assert.equal(back.sequence,frames[frames.indexOf(back)-1].sequence+1);
     assert.deepEqual(stops,[]);
+    assert.ok(shown.some(text=>/paused/.test(text)),"old advice does not stay up while paused");
+    await until(()=>cleared===1);                       // the pause is over: its message goes
+    const calm=frames.length;
+    await until(()=>frames.length>calm+2);
+    assert.equal(cleared,1);
+    clear=true;
+    await until(()=>cleared>=2);
+    clear=undefined;
+    warning="Can't read round 3";
+    await until(()=>shown.includes(warning));
+    warning=undefined;
     const later=await hide(61000);
     assert.notEqual(later.run_id,run);
     assert.equal(stops[0],run);

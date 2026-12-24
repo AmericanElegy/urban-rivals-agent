@@ -1,0 +1,28 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+function element() {
+  return { style: {}, innerHTML: "", children: [], textContent: "",
+    replaceChildren(...nodes) { this.innerHTML = ""; this.children = nodes; } };
+}
+
+test("a warning takes the place of older advice, and advice names its round", async () => {
+  const byId = {};
+  const window = { innerWidth: 1900 };
+  const document = {
+    getElementById: (id) => byId[id] ?? null,
+    createElement: element,
+    body: { appendChild: (node) => { byId[node.id] = node; } },
+  };
+  new Function("window", "document", await readFile(new URL("./overlay.js", import.meta.url), "utf8"))(window, document);
+  const hud = () => byId["ur-agent-advisor-hud"];
+  window.__urAgentOverlay.showRecommendation({ card_name: "C-Ortez", stars: 5, power: 8, damage: 8, pillz: 0, win_prob: .86, mode: "efc", round: 2 });
+  assert.match(hud().innerHTML, /EFC · ROUND 2/);
+  assert.match(hud().innerHTML, /C-Ortez/);
+  window.__urAgentOverlay.showWarning("Can't read round 3");
+  assert.doesNotMatch(hud().innerHTML, /C-Ortez/);
+  assert.equal(hud().children[0].textContent, "⚠ Can't read round 3");
+  window.__urAgentOverlay.showRecommendation({ card_name: "Jean", stars: 2, power: 8, damage: 1, pillz: 0, win_prob: 1, mode: "efc", round: 3 });
+  assert.match(hud().innerHTML, /ROUND 3[\s\S]*Jean/);
+});

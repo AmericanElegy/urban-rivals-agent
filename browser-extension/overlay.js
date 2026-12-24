@@ -24,8 +24,7 @@
     return canvas.getBoundingClientRect();
   }
 
-  function showRecommendation(rec) {
-    if (!rec) return;
+  function hudBox() {
     let hud = document.getElementById(HUD_ID);
     if (!hud) {
       hud = document.createElement("div");
@@ -60,11 +59,25 @@
     } else {
       Object.assign(hud.style, { top: "", bottom: "12px", left: "12px", right: "" });
     }
+    return hud;
+  }
+
+  // In place of older advice: it must not be taken for this round's.
+  function showWarning(text) {
+    const line = document.createElement("div");
+    line.textContent = "⚠ " + text;
+    Object.assign(line.style, { color: "#fbbf24", fontWeight: "700", maxWidth: "260px" });
+    hudBox().replaceChildren(line);
+  }
+
+  function showRecommendation(rec) {
+    if (!rec) return;
+    const hud = hudBox();
     const winPct = Math.round((rec.win_prob ?? 0.5) * 100);
     const furyText = rec.fury ? "ON" : "OFF";
     hud.innerHTML = `
       <div style="font-weight:700;color:#8ab4f8;margin-bottom:4px;">
-        UR Agent · ${(rec.mode || "training").toUpperCase()}
+        UR Agent · ${(rec.mode || "training").toUpperCase()}${rec.round ? ` · ROUND ${rec.round}` : ""}
       </div>
       <div><strong>Card:</strong> ${rec.card_name} (${rec.stars}★ · ${rec.power}/${rec.damage})</div>
       <div><strong>Pillz:</strong> ${rec.pillz} &nbsp;|&nbsp; <strong>Fury:</strong> ${furyText}</div>
@@ -258,6 +271,7 @@
 
   window.__urAgentOverlay = {
     showRecommendation,
+    showWarning,
     hideRecommendation,
     showFlagButton,
     hideFlagButton,
