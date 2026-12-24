@@ -127,13 +127,15 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
 - 22 matches: 14 won, 6 lost, 2 results not read. Before that day's restart the live record was about even or below, but this is one session.
 - **Reading fixes from its frames** (not live-tested yet; replaying the session's saved frames, 19 matches, gave advice in 62 rounds instead of 58, up to 14 s earlier, lost none, and recorded 44 rounds completely instead of 36):
   - The text reader's rotation check is off (`use_cls=False`): it read "RHIZOM NOEL" upside down.
-  - Bets on played cards are read by comparing digit pictures (`bet_label.py`, `data/bet_digits.npz`): text OCR missed most at 1318 pixels wide. 403 of 527 held-out images read, none wrong. No x9 or two-digit label has been seen; those fall back to text OCR. When frames with them turn up, add pictures.
+  - Bets on played cards are read by comparing digit pictures (`bet_label.py`, `data/bet_digits.npz`): text OCR missed most at 1318 pixels wide. 403 of 527 held-out images read, none wrong. x9 (seen once, 16:11, read right by text OCR) and two-digit labels fall back to text OCR; when more frames with them turn up, add pictures.
   - A played card among coloured scenery, an Ld card in hand (white stars, pink icons) and a purple lead are no longer mistaken for each other's state.
   - The end of a club name is not taken for the first card's title ("ger" for Dobbs Ld) and may run into a lead's title ("TECR RUTUS").
   - Shiny cards (white stars with a blue rim) were counted with too few stars: 20 of 256 counts wrong before, 3 now.
   - The opponent's damage box sat too low and cut the digit: 18 of 56 unread on first boards, now none (`DAMAGE_RISE`). Both together had Kusm 6/3 replayed as 6/2.
+  - A card of theirs under the mouse was taken for their lead: at 16:29 round 1 was advised as an answer though the first move was ours. A real lead shrinks their other cards; `_only_hovered` checks where those titles stand (321 live boards: 182 leads and 135 boards without one told apart, the other 4 were hovers).
   - The first board of a match reads its 16 numbers side by side: 15.6 s down to 4.3 s on a busy machine, same boards. Live it was 3-6 s; check `read` in `readings.jsonl`.
 - **Cards:** ED-O 3 stars prints 7/4 (was 8/4). Miss Ysmereth and BLAIR are newer than our card pages (12 Nov 2026, number 2722): their 3-star levels are in `LIVE_CARDS` as printed. The official card pages now need a login. Auditing the 76 cards seen that day against their printed numbers found nothing else.
+- **Log repaired:** 17 rows of that session in `matches.jsonl` (4 new) come from the final reader's replay, checked by eye against the printed bets; marked `rerecorded`. Backup: `matches.before-rerecord.jsonl`; script: `local/vod-tools/rerecord_1223.py`. Quick check for wrong rows: `we_led` must alternate from round to round (5 older matches still break this).
 - `advisor-frames/` keeps 4,000 frames now (was 1,500, less than that session).
 - **Open:** the 15:24 match was lost in round 3 right after the Advisor showed 100% (Felynn, 1 pillz, against Maurice with their pillz at 0). By our rules only a 0-pillz bid loses that round. Its frames were already deleted. If a round with a sure win is lost again, look at its frames.
 - The user wants to hear about bugs in the game itself, to file a ticket.

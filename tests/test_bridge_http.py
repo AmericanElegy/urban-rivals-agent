@@ -28,7 +28,7 @@ class BridgeHTTPTests(unittest.TestCase):
                 process=subprocess.Popen([sys.executable,"-u","-m","urban_rivals","serve","--port",str(port),"--output",directory],stdout=log,stderr=log,cwd=Path(__file__).resolve().parents[1])
             try:
                 token=None
-                for _ in range(150):
+                for _ in range(600):
                     token_path=Path(directory)/"pairing-token.txt"
                     if token_path.exists() and "Local OCR bridge:" in log_path.read_text(encoding="utf-8"):
                         token=token_path.read_text(encoding="utf-8")

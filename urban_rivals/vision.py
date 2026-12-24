@@ -1363,7 +1363,29 @@ class CanvasReader:
                            for band in bands):
                         lifted.append(i)
                         break
+        if len(lifted)==1 and self.GREY_PLAYED and self._only_hovered(image,hands,lifted[0]):
+            return []
         return lifted
+
+    def _only_hovered(self,image,hands,lead):
+        """The mouse over an opponent's card lifts it a little, like a small
+        lead: at 16:29 on 23 Dec 2026 round 1 was advised as an answer to
+        Excess Ld though the first move was ours. A real lead also shrinks
+        their other cards, whose titles then stand lower. In 321 live boards
+        of that day the titles never stood at both heights."""
+        import difflib
+        def reads(i,top,bottom):
+            x=self.CENTERS[i]
+            return difflib.SequenceMatcher(None,normalize(self.precise_text(image,(x-.055,top,x+.065,bottom),.7)),
+                                           normalize(hands[1][i].name)).ratio()>=.6
+        for i in range(len(hands[1])):
+            if i==lead:
+                continue
+            if reads(i,.140,.172):
+                return False
+            if reads(i,.107,.140):
+                return True
+        return False
 
     def _read_ahead(self,image):
         """Read every card's power and damage at once. Reading them one after

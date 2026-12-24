@@ -86,6 +86,12 @@ class PrintedBetTests(unittest.TestCase):
         found = reader.board(board, allow_mid_match=True)
         self.assertEqual(found.state.players[1].hand[0].name, "Dobbs Ld")
 
+    def test_a_card_under_the_mouse_is_not_their_lead(self):
+        # Excess Ld was only hovered: the first move is ours.
+        reader, board = self.board("browser_dec26_hovered_opponent.jpg")
+        found = reader.board(board, allow_mid_match=True)
+        self.assertEqual((found.state.round, found.state.leader, found.observed_card), (1, 0, None))
+
     def test_a_shiny_card_keeps_its_level(self):
         # White stars with a blue rim were counted as one, and the damage digit
         # stuck out of its box: Kusm 6/3 (2 stars) was played as 6/2 (1 star).
