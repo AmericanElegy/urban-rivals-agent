@@ -66,24 +66,56 @@ LIVE_CHANGES = {        # all confirmed on the official card pages, 23 and 24 De
     ("Maelt Riv", 2): {"power": 8},                                               # (was 7/2)
 }
 
-# What a "Day: ..." ability becomes at night. The official pages, saved by day,
-# only say "At night time, this effect will change!"; these were read off the
-# printed cards in videos, at the same level, power and damage as today's card.
-# A "Day: ..." level missing here still does nothing at night, which is wrong.
+# What a "Day: ..." ability becomes at night. A page shows only the half for the
+# game's clock at that moment; the pages of all cards saved by day were read
+# again at night on 24 Dec 2026.
 NIGHT_HALVES = {        # (name, level, power, damage)
-    ("Nox Ld", 4, 8, 4): "Night: +2 Pillz Max. 12",
-    ("Lyra", 3, 8, 3): "Night: -2 Opp. Life Min 0",
-    ("MKali", 4, 7, 6): "Night: +2 Life",
-    ("Bambino Cr", 3, 8, 3): "Night: Power And Damage + 1",
     ("Zodiack", 3, 5, 6): "Night: Copy: Opp. Power",
-    ("Donna Luna", 2, 5, 3): "Night: -4 Opp Power, Min 3",
-    ("Dakota Cr", 2, 8, 2): "Night: Revenge: +1 Life Per Damage",
-    ("Djanghost Ld", 4, 5, 6): "Night: -4 Opp Power, Min 4",      # (an older 4/6 had -5, Min 3)
-    ("Serleena", 2, 7, 2): "Night: Revenge: Damage Exchange",
-    ("Schwarz", 2, 8, 2): "Night: Confidence: -2 Opp Pow. & Damage, Min 3",
-    ("Graou", 2, 8, 2): "Night: Reprisal: -2 Opp Damage, Min 0",
-    ("Judge Lynch", 2, 6, 3): "Night: -1 Opp Att. Per Life Left, Min 1",
+    ("Dan", 3, 7, 4): "Night: Degrowth: Damage +1 Max. 7",
+    ("Aigwon", 4, 6, 6): "Night: -2 Opp Pow. And Damage, Min 2",
     ("Aigwon Noel", 4, 6, 6): "Night: Courage: -4 Opp Power, Min 2",
+    ("Marshal Cr", 2, 7, 2): "Night: Stop Opp. Ability",
+    ("Marshal Cr", 3, 7, 4): "Night: Stop Opp. Ability",
+    ("Marshal Cr", 4, 7, 5): "Night: Stop Opp. Ability",
+    ("Marshal Cr", 5, 8, 6): "Night: Stop Opp. Ability",
+    ("Dakota Cr", 2, 8, 2): "Night: Revenge: +1 Life Per Damage",
+    ("Judge Lynch", 1, 5, 3): "Night: -1 Opp Att. Per Life Left, Min 1",
+    ("Judge Lynch", 2, 6, 3): "Night: -1 Opp Att. Per Life Left, Min 1",
+    ("Judge Lynch", 3, 6, 4): "Night: -2 Opp Att. Per Life Left, Min 1",
+    ("Tannen", 5, 8, 7): "Night: Backlash: - 2 Pillz Min 4",
+    ("Bambino Cr", 3, 8, 3): "Night: Power And Damage + 1",
+    ("Djanghost Ld", 1, 5, 1): "Night: -4 Opp Power, Min 4",
+    ("Djanghost Ld", 2, 5, 3): "Night: -4 Opp Power, Min 4",
+    ("Djanghost Ld", 3, 5, 4): "Night: -4 Opp Power, Min 4",
+    ("Djanghost Ld", 4, 5, 6): "Night: -4 Opp Power, Min 4",
+    ("Dizzy Vulture", 2, 7, 1): "Night: Equalizer: +1 Life",
+    ("Sentenza Cr", 3, 7, 4): "Night: Cancel Opp. Attack Modif.",
+    ("Sentenza Cr", 4, 7, 6): "Night: Cancel Opp. Attack Modif.",
+    ("Sentenza Cr", 5, 8, 8): "Night: Cancel Opp. Attack Modif.",
+    ("Serleena", 2, 7, 2): "Night: Revenge: Damage Exchange",
+    ("Schwarz", 2, 8, 2): "Night: Confid.: -2 Opp Pow. & Damage, Min 3",
+    ("Schwarz", 3, 8, 4): "Night: Confid.: -2 Opp Pow. & Damage, Min 3",
+    ("Consuelo", 4, 7, 4): "Night: +1 Life Per Damage",
+    ("McBrown", 2, 7, 2): "Night: Recover 1 Pillz Out Of 2",
+    ("Sioux", 5, 8, 6): "Night: Defeat: Equalizer: +1 Life",
+    ("MKali", 4, 7, 6): "Night: +2 Life",
+    ("MKali", 5, 7, 7): "Night: +2 Life",
+    ("Anan", 1, 8, 1): "Night: Cancel Opp. Power Modif.",
+    ("Anan", 2, 8, 2): "Night: Cancel Opp. Power Modif.",
+    ("Hollow Spyke", 4, 7, 5): "Night: Power +4",
+    ("Graou", 1, 8, 1): "Night: Reprisal: -1 Opp Damage, Min 0",
+    ("Graou", 2, 8, 2): "Night: Reprisal: -2 Opp Damage, Min 0",
+    ("Lyra", 3, 8, 3): "Night: -2 Opp. Life Min 0",
+    ("Nox Ld", 2, 8, 2): "Night: +1 Pillz Max. 12",
+    ("Nox Ld", 3, 8, 3): "Night: +1 Pillz Max. 12",
+    ("Nox Ld", 4, 8, 4): "Night: +2 Pillz Max. 12",
+    ("Donna Luna", 2, 5, 3): "Night: -4 Opp Power, Min 3",
+    ("Donna Luna", 3, 5, 6): "Night: Brawl: -5 Opp Attack, Min 8",
+    ("Donna Luna", 4, 9, 6): "Night: Cancel Opp. Pillz & Life Modif.",
+    ("Cango & Tash", 1, 8, 1): "Night: Courage: Damage +3",
+    ("Cango & Tash", 2, 8, 2): "Night: Courage: Damage +3",
+    ("Skeletrezar", 1, 7, 1): "Night: Stop Opp. Ability",
+    ("Skeletrezar", 2, 8, 1): "Night: Stop Opp. Ability",
 }
 
 # Cards newer than the saved official pages (which end at number 2731, 21 Dec

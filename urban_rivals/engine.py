@@ -126,7 +126,7 @@ _ABBREVIATIONS = (
     (r"\bRecov\.", "Recover"),
     (r"\bCanc\.", "Cancel Opp"),
     (r"^(Courage|Reprisal|Revenge|Confidence|Defeat)\s*;", r"\1:"),
-    (r"\bConf\.", "Confidence"),
+    (r"\bConf(?:id)?\.", "Confidence"),
     (r"\bRepris\.", "Reprisal"),
     (r"\bRec\.", "Recover"),
     (r"\bProt(?:ect|ec)?\.\s*:?\s*", "Protection: "),
