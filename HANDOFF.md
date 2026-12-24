@@ -142,6 +142,14 @@ On the laptop, these files are missing. Tests use `tests/fixtures`, so they stil
 - **Open:** the 15:24 match was lost in round 3 right after the Advisor showed 100% (Felynn, 1 pillz, against Maurice with their pillz at 0). By our rules only a 0-pillz bid loses that round. Its frames were already deleted. If a round with a sure win is lost again, look at its frames.
 - The user wants to hear about bugs in the game itself, to file a ticket.
 
+### Evening match, 23 Dec 21:19 (one match, lost)
+
+- The run restarted by itself between rounds 1 and 2 (22 s without frames, no click on Start, no server error; about 25 times since 10 Dec). The extension began a fresh run after any failed capture, so the server forgot the match: round 1 was not logged and the played cards got their top level. `worker.js` now keeps the run when nothing had reached the bridge and the pause is under a minute (`KEEP_RUN_MS`); a longer one still starts fresh, since the session only notices a new match when the round number drops. **Needs the extension reloaded.**
+- Joining mid-match, a played card now takes the level whose power and damage it prints (`_played_level`).
+- The match was put right in `matches.jsonl` (`local/vod-tools/rerecord_1223_night.py`).
+- The advice was 0 pillz every round, all followed. In round 2 the pick (Jean 0) was the weakest of four equal moves against usual bids. **Tested, no change:** on 5,860 real decisions (1,350 matches) taking the likeliest move of the mix beat every other rule: random from the mix -0.75 (±0.46), best against the mix -1.07 (±0.75), best against usual bids -1.58 (±0.78) points per decision.
+- A new board takes 2-4 s to read on an idle PC (9 s live in this match); it is not a warm-up cost.
+
 ## Next steps
 0. **New model, trained on realistic hands: finished 2026-12-13, tied, not live.** Over 3,993 fresh deals it scored 50.0% (+-1.0) against the live model; against human-style play it scored 76.6% and the live model 78.1% (+-1.4 each, 1,495 deals). `real-check` on the same 6,274 real moves was mixed: same card 51.9% vs 52.6% for the live model, average bid gap 1.80 vs 1.78, rounds won when its card was played 53.0% vs 52.3%. So realistic hands did not lift it either; don't repeat this run without changing the model or its inputs. Files in `local/realhands/` (`bigduel.log`, `real-check-live.json`, `real-check-new.json`).
    - **Heavy jobs pause while the user plays:** start them with `python local/vod-tools/yield_to_play.py <command>`. The training ran during live matches and readings came every 3-4 s instead of about 2 (12 matches, none with all four rounds recorded).

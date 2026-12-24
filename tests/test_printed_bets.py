@@ -110,6 +110,14 @@ class PrintedBetTests(unittest.TestCase):
         self.assertEqual((gregor.name, gregor.power, gregor.damage, gregor.stars), ("Gregor Ld", 9, 4, 4))
         self.assertEqual(gregor.ability[0].stat, "cancel_power")
 
+    def test_joined_in_round_2_with_cards_already_played(self):
+        # By name alone they were taken at their top level: 7/5 and 8/4.
+        reader, board = self.board("browser_dec26_joined_round2.jpg")
+        found = reader.board(board, allow_mid_match=True).state
+        self.assertEqual([p.used for p in found.players], [(3,), (1,)])
+        for card, seen in ((found.players[0].hand[3], ("Scylla Cr", 6, 3, 2)), (found.players[1].hand[1], ("Caballine", 8, 2, 2))):
+            self.assertEqual((card.name, card.power, card.damage, card.stars), seen)
+
     def test_a_name_read_faintly_beside_a_club_name(self):
         reader, board = self.board("browser_dec26_faint_title.jpg")
         hand = reader.board(board, allow_mid_match=True).state.players[1].hand

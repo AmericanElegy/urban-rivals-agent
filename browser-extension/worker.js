@@ -166,6 +166,11 @@ async function currentTab(activeRun, allowFocusPause = false) {
 // and stops on the first error.
 const ADVISOR_LIMIT_MS = 4 * 60 * 60 * 1000;
 const ADVISOR_RETRIES = 40;      // about two minutes of unreadable frames or a hidden tab
+// A capture that failed before reaching the bridge (tab hidden for a moment)
+// leaves the run good. A fresh one forgets the match: round 1 was not recorded
+// and played cards were misread, live 23 Dec 2026. After a longer pause the
+// board may belong to another match.
+const KEEP_RUN_MS = 60 * 1000;
 
 async function loop(activeRun) {
   let failures = 0;
@@ -179,9 +184,13 @@ async function loop(activeRun) {
         await stop(error.message);
         return;
       }
+      status = `ADVISOR: paused (${error.message}); retrying ${failures}/${ADVISOR_RETRIES}`;
+      if (!activeRun.posting && Date.now() - activeRun.answered < KEEP_RUN_MS) {
+        await delay(3000);
+        continue;
+      }
       // Carry on as a fresh run; end the old one on the bridge too (a timed-out
       // frame leaves it open there).
-      status = `ADVISOR: paused (${error.message}); retrying ${failures}/${ADVISOR_RETRIES}`;
       try {
         await fetch(ENDPOINT + "/stop", {
           method: "POST",
@@ -198,6 +207,7 @@ async function loop(activeRun) {
 }
 
 async function step(activeRun) {
+  activeRun.posting = false;
   const limit = activeRun.advisor ? ADVISOR_LIMIT_MS : 15 * 60 * 1000;
   if (Date.now() - activeRun.started > limit) {
     activeRun.fatal = true;
@@ -243,6 +253,7 @@ async function step(activeRun) {
   };
   activeRun.focusResumed = false;
   if (!activeRun.advisor) status = "Reading the captured board locally…";
+  activeRun.posting = true;
   const response = await fetch(ENDPOINT + "/step", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: "Bearer " + activeRun.token },
@@ -260,6 +271,7 @@ async function step(activeRun) {
         "Bridge stopped"
     );
   }
+  activeRun.answered = Date.now();
   const prefix = activeRun.execute ? "AUTO: " : activeRun.advisor ? "ADVISOR: " : "INSPECT: ";
   status = prefix + (result.status || "Reading canvas");
   if (activeRun.advisor) {

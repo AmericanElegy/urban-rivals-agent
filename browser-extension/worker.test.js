@@ -187,3 +187,60 @@ test("the Advisor rides out a rejected frame as a fresh run and saves a flag",as
   assert.match(status.status,/ADVISOR: Last suggestion: Dregn Cr \(4★\) with 5 Pillz/);
   await new Promise(resolve=>listener({type:"stop"},popup,resolve));
 });
+
+test("a tab hidden for a moment keeps the Advisor's run, a long pause does not",async()=>{
+  let listener;
+  let visible=true;
+  let hiddenChecks=0;
+  const url="https://www.urban-rivals.com/game/play/webgl/";
+  const tab={id:7,windowId:9,active:true,url};
+  const g={x:100,y:100,width:1000,height:562,viewportWidth:1920,viewportHeight:900};
+  const frames=[];
+  const stops=[];
+  globalThis.chrome={
+    tabs:{query:async()=>[tab],get:async()=>tab,captureVisibleTab:async()=>"data:image/png;base64,cGl4ZWxz"},
+    windows:{get:async()=>({focused:true})},
+    scripting:{executeScript:async()=>{if(!visible)hiddenChecks++;return [{result:visible?g:null}];}},
+    debugger:{attach:async()=>{throw new Error("Advisor must not attach input");},onDetach:{addListener:()=>{}}},
+    runtime:{getURL:path=>"chrome-extension://test/"+path,onMessage:{addListener:handler=>{listener=handler;}}}
+  };
+  globalThis.fetch=async(endpoint,options)=>{
+    if(endpoint.endsWith("/ready"))return {ok:true,json:async()=>({execute_enabled:false})};
+    const body=JSON.parse(options.body);
+    if(endpoint.endsWith("/stop")){stops.push(body.run_id);return {ok:true};}
+    frames.push(body);
+    return {ok:true,json:async()=>({status:"Waiting for a readable YOUR TURN board",action:null,sequence:body.sequence,run_id:body.run_id})};
+  };
+  const originalTimeout=globalThis.setTimeout;
+  const originalNow=Date.now;
+  let ahead=0;
+  Date.now=()=>originalNow()+ahead;
+  globalThis.setTimeout=(callback,ms,...args)=>originalTimeout(callback,ms>=4000?ms:ms/100,...args);
+  const until=async ready=>{for(let i=0;i<800&&!ready();i++)await new Promise(resolve=>originalTimeout(resolve,2));assert.ok(ready());};
+  const hide=async pause=>{
+    visible=false;ahead+=pause;
+    const from=hiddenChecks;
+    await until(()=>hiddenChecks>=from+3);
+    const seen=frames.length;
+    visible=true;
+    await until(()=>frames.length>seen);
+    return frames[seen];
+  };
+  const popup={url:"chrome-extension://test/popup.html"};
+  try{
+    await import("./worker.js?advisor-hidden-tab-test");
+    await new Promise(resolve=>listener({type:"start",token:"x".repeat(43),execute:false,advisor:true,mode:"efc"},popup,resolve));
+    await until(()=>frames.length>=2);
+    const run=frames[0].run_id;
+    const back=await hide(20000);
+    assert.equal(back.run_id,run);
+    assert.equal(back.sequence,frames[frames.indexOf(back)-1].sequence+1);
+    assert.deepEqual(stops,[]);
+    const later=await hide(61000);
+    assert.notEqual(later.run_id,run);
+    assert.equal(stops[0],run);
+  }finally{
+    await new Promise(resolve=>listener({type:"stop"},popup,resolve));
+    globalThis.setTimeout=originalTimeout;Date.now=originalNow;
+  }
+});

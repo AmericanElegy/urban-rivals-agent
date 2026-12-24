@@ -1149,6 +1149,25 @@ class CanvasReader:
         r,g,b=(strip[:,:,i].astype("int16") for i in range(3))
         return CanvasReader._star_mask(strip)|((strip.min(axis=2)>170)&(b>=r-10))
 
+    def _played_level(self,image,x,side,stat_y,text):
+        """A played card seen for the first time: the level whose power and
+        damage it prints, else None. By name alone it is taken at its top
+        level: Scylla Cr 6/3 as 7/5 after joining in round 2 (live, 23 Dec 2026)."""
+        known=self.catalog.star_catalog.resolve(text)
+        if known is None:
+            return None
+        def readings(is_damage):
+            found=set()
+            for drop in (0,self.DAMAGE_RISE) if side==1 and is_damage else (0,):
+                try:
+                    found.add(self.number(image,self.stat_box(x,stat_y+drop,is_damage)))
+                except RecognitionError:
+                    pass
+            return found
+        powers,damages=readings(False),readings(True)
+        fits=[e for e in self.catalog.star_catalog.levels(known) if e.power in powers and e.damage in damages]
+        return fits[0].card if len(fits)==1 else None
+
     def stars(self,image,x,y):
         """The lit stars of a card. The rims alone undercount a shiny card
         (Kusm 2 stars as 1, live 23 Dec 2026), white alone runs into the glare
@@ -1533,6 +1552,8 @@ class CanvasReader:
                 elif allow_mid_match and played is not None:
                     try:
                         c=self.catalog.identify(text,day,None)
+                        if self.GREY_PLAYED and self.catalog.star_catalog is not None:
+                            c=self._played_level(image,x,side,stat_y,text) or c
                     except RecognitionError:
                         c=Card(name=text.strip() or f"Played-{side}-{i+1}",power=1,damage=1,stars=1,clan="Unknown")
                 else:
