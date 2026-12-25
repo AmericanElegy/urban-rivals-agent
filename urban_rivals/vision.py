@@ -2429,7 +2429,7 @@ class VisionSession:
                                filled=True,fury_known=fury,**marks) is not None:
             self._round3_recorded=self.session_id
 
-    def _record_final(self,result=None,lives=None):
+    def _record_final(self,result=None,lives=None,left=False):
         """Advisor: the match's last round, which no board follows. Rebuilt
         from the last board read (or the round-4 board worked out on the
         stake panel, when only one was) and what was read after it: HUD
@@ -2441,7 +2441,9 @@ class VisionSession:
         pillz all gave 15/2). A HUD reading whose lives are the board's own
         is skipped: the clash screen shows the bids taken off the pillz
         before any damage (live, 17 Dec 2026). result, when read, must
-        agree. Returns the recorded row or None."""
+        agree. left: the opponent left, perhaps after a clash that ended
+        nothing (live, 24 Dec 2026); then the result screen's lives must be
+        read as well. Returns the recorded row or None."""
         state=self.state
         if (self.recorder is None or state is None
                 or getattr(self,"_final_recorded",None)==self.session_id):
@@ -2478,10 +2480,10 @@ class VisionSession:
                         after=resolve(before,o,t)
                     except ValueError:
                         continue
-                    if not after.terminal:
+                    if not after.terminal and not (left and lives is not None):
                         continue
                     us,them=(p.life for p in after.players)
-                    if result is not None and final_value(after)!=(result=="victory"):
+                    if after.terminal and result is not None and final_value(after)!=(result=="victory"):
                         continue
                     key=(us,them,after.players[0].pillz,after.players[1].pillz)
                     ends.setdefault(key,[]).append((k,o,t,after))
@@ -2577,7 +2579,7 @@ class VisionSession:
             unplayed=any(tuple(p.life for p in b.players)==tuple(lives) for b in boards)
         else:
             unplayed=False
-        entry=None if unplayed else self._record_final(result,lives)
+        entry=None if unplayed else self._record_final(result,lives,left)
         if result is None:
             if entry is not None:
                 lives=tuple(side["life"] for side in entry["after"])

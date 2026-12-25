@@ -146,6 +146,32 @@ def keep_watching(output,session,image,result,data,run_id,received):
     session._reported=ended
 
 
+IDLE_FULL_READ=30            # seconds between full readings of a still end screen
+IDLE_REPLY=1.2
+
+
+def still_ended(session,image):
+    """The answer to a result screen that has not changed since it was last
+    read in full, else None. Left open for 80 minutes (24 Dec 2026) it was read
+    2,436 times, on three processor cores, and its frames pushed two thirds of
+    the saved ones, whole matches, out of advisor-frames. Its small movements
+    change up to 1.1% of the points by more than 25; any new screen far more."""
+    import numpy as np
+    session._still=np.asarray(image.convert("L").resize((160,90)),np.int16)
+    got=getattr(session,"_ended_screen",None)
+    if got is None or time.time()-got[1]>=IDLE_FULL_READ:
+        return None
+    if (np.abs(session._still-got[0])>25).mean()>.02:
+        return None
+    return dict(got[2])
+
+
+def note_ended(session,result):
+    """After a full reading: remember the screen while the match is over."""
+    ended="match ended" in result.get("status","")
+    session._ended_screen=(session._still,time.time(),dict(result)) if ended else None
+
+
 def warm_up(ocr):
     """One read through both text models: a server's first cost it 0.7 s more."""
     from PIL import Image, ImageDraw
@@ -352,6 +378,13 @@ def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factor
                 if session.execute and data.get("focus_resumed"):
                     session.reset_stability()
                 received=time.time()
+                still=still_ended(session,image) if watching else None
+                if still is not None:
+                    # As often as before, without the reading.
+                    time.sleep(IDLE_REPLY)
+                    still.update({"sequence":data["sequence"],"run_id":run_id})
+                    self.send(200,still)
+                    return
                 result=(session.step(image) if (session.execute or getattr(session,"advisor",False)) else
                         {"status":"Canvas captured locally; inspect offline without a turn timer", "action":None,"stop":True})
                 # OCR/search may have taken too long. A late action is never sent.
@@ -362,6 +395,8 @@ def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factor
                     raise RecognitionError("OCR/search exceeded the 25-second frame deadline")
                 result.update({"sequence":data["sequence"],"run_id":run_id})
                 FLAG_RESULTS.append({"time":time.time(),**result})
+                if watching:
+                    note_ended(session,{k:v for k,v in result.items() if k not in ("sequence","run_id")})
                 if watching and not result.get("stop"):
                     # The advice goes out first: saving the frame took a fifth
                     # of a second of every reading. Nothing below may answer again.
