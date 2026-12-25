@@ -339,10 +339,13 @@ class MatchRecorder:
         self._write(entry)
         return entry
 
-    def finish(self, match_id: str, mode: str, result: str | None, left: bool = False) -> None:
-        """left: the opponent left the match (it then has fewer rounds)."""
+    def finish(self, match_id: str, mode: str, result: str | None, left: bool = False,
+               rank=None) -> None:
+        """left: the opponent left the match (it then has fewer rounds).
+        rank: (title, level) of the opponent, as the result screen prints it."""
         self._write({"type": "result", "time": time.time(), "match": match_id, "mode": mode,
-                     "result": result, **({"left": True} if left else {})})
+                     "result": result, **({"left": True} if left else {}),
+                     **({"opponent_title": rank[0], "opponent_level": rank[1]} if rank else {})})
 
 
 def load_rounds(path: str | Path) -> list[dict]:

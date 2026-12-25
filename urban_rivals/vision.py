@@ -563,6 +563,23 @@ class CanvasReader:
     # on the top row whether we won or lost (the gold frame marks the winner).
     RESULT_LIVES=((.85,.33,.93,.45),(.85,.62,.93,.75))
 
+    def opponent_rank(self,image):
+        """("Titan", 157): the title and level the result screen prints under
+        the opponent's name, or None. The name and the club are not kept.
+        Read right on 23 of 25 result screens of 24 Dec 2026; the other two
+        were covered."""
+        import numpy as np
+        detect=getattr(self.ocr,"detect",None)
+        if detect is None or not hasattr(image,"crop"):
+            return None
+        w,h=image.size
+        crop=image.crop((int(.515*w),int(.695*h),int(.72*w),int(.75*h))).convert("RGB")
+        crop=crop.resize((crop.width*3,crop.height*3))
+        found,_=detect(np.array(crop)[:,:,::-1].copy(),False)
+        ranks={(m[1],int(m[2])) for _,text,score in (found or []) if float(score)>=.85
+               for m in [re.match(r"\s*([A-Z][a-z]{2,})\W{1,5}[LI][Vv]\W{0,2}([1-9]\d{0,3})(?!\d)",str(text))] if m}
+        return ranks.pop() if len(ranks)==1 else None
+
     def result_lives(self,image):
         """(our life, their life) as the result screen prints them, or None.
         Each number is read three times larger (at its own size a lone "0"
@@ -2592,7 +2609,8 @@ class VisionSession:
                         "defeat" if us<them or level==0 else
                         "draw" if entry is not None else None)
         if result is not None:
-            self.recorder.finish(self.session_id,self.mode,result,**({"left":True} if left else {}))
+            rank=getattr(self,"_rank",None)
+            self.recorder.finish(self.session_id,self.mode,result,**({"left":True} if left else {}),**({"rank":rank} if rank else {}))
 
     def _note_opening(self,image):
         """Advisor, before a match's first board: the life and pillz it starts
@@ -2940,6 +2958,9 @@ class VisionSession:
                         lives=self.reader.result_lives(image)
                     except (RecognitionError,ValueError):
                         lives=None
+                self._rank=None
+                if self.state is not None and not self._finished and hasattr(self.reader,"opponent_rank"):
+                    self._rank=self.reader.opponent_rank(image)
                 self._end_match(title,lives,gone)
             elif self.recorder is not None and self.state is not None and not self._finished:
                 self._finished=True

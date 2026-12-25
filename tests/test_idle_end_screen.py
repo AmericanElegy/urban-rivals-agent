@@ -2,6 +2,7 @@
 its frames pushed whole matches out of advisor-frames; and an opponent who left
 right after a clash took that round out of the log."""
 import base64
+import importlib.util
 import io
 import json
 from pathlib import Path
@@ -23,6 +24,7 @@ from urban_rivals import bridge
 from urban_rivals.engine import Move, resolve
 from urban_rivals.vision import VisionSession
 
+FRAMES = Path(__file__).parent / "fixtures" / "frames"
 ENDED = {"status": "Advisor: match ended; waiting for the next match", "action": None, "clear": True}
 
 
@@ -148,6 +150,39 @@ class LeftAfterTheClashTests(unittest.TestCase):
 
     def test_a_match_nobody_left_still_has_to_end(self):
         self.assertEqual(self.close(tuple(p.life for p in self.after.players), left=False), [])
+
+
+class OpponentRankTests(unittest.TestCase):
+    """The result screen's "Titan - LV.157" goes into the log; no name does."""
+
+    @unittest.skipUnless(importlib.util.find_spec("rapidocr_onnxruntime"), "local OCR not installed")
+    def test_read_from_the_result_screen(self):
+        from urban_rivals.vision import CanvasReader, LocalOCR
+        reader = SimpleNamespace(ocr=LocalOCR())
+        for name, rank in (("divinity-481", ("Divinity", 481)), ("eternal-1082", ("Eternal", 1082)), ("titan-157", ("Titan", 157))):
+            image = Image.new("RGB", (1318, 744))
+            image.paste(Image.open(FRAMES / f"rank-{name}.png").convert("RGB"), (int(.515 * 1318), int(.695 * 744)))
+            self.assertEqual(CanvasReader.opponent_rank(reader, image), rank)
+        self.assertIsNone(CanvasReader.opponent_rank(reader, Image.new("RGB", (1318, 744))))
+
+    def test_only_a_clear_title_and_level_count(self):
+        from urban_rivals.vision import CanvasReader
+        for words, rank in (([("Titan . LV.100 . E..", .9)], ("Titan", 100)), ([("Titan LV.100", .6)], None),
+                            ([("IV.81", .9)], None), ([("Titan LV.10000", .9)], None), ([], None),
+                            ([("Titan LV.100", .9), ("Guru LV.81", .9)], None)):
+            reader = SimpleNamespace(ocr=SimpleNamespace(detect=lambda *_: ([(None, *w) for w in words], None)))
+            self.assertEqual(CanvasReader.opponent_rank(reader, Image.new("RGB", (1318, 744))), rank, words)
+
+    def test_written_with_the_result(self):
+        from urban_rivals.recorder import MatchRecorder
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "matches.jsonl"
+            MatchRecorder(path).finish("m1", "efc", "defeat", rank=("Titan", 157))
+            MatchRecorder(path).finish("m2", "efc", "victory", left=True)
+            a, b = (json.loads(line) for line in path.read_text(encoding="utf-8").splitlines())
+        self.assertEqual((a["result"], a["opponent_title"], a["opponent_level"]), ("defeat", "Titan", 157))
+        self.assertNotIn("opponent_level", b)
+        self.assertTrue(b["left"])
 
 
 if __name__ == "__main__":
