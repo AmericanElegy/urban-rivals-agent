@@ -79,8 +79,33 @@ def suggestions(readings) -> list[dict]:
         rec = r["recommendation"]
         game["rounds"][number] = {"card": rec["card_name"], "pillz": rec["pillz"], "fury": bool(rec["fury"]),
                                   "win_prob": rec.get("win_prob"), "time": t,
-                                  "players": [(p["life"], p["pillz"]) for p in board["players"]]}
+                                  "players": [(p["life"], p["pillz"]) for p in board["players"]], "board": board}
     return games
+
+
+def _misread(advice, row) -> list[str]:
+    """What the board a suggestion was made on had different from the board
+    recorded for that round (later frames often correct the first reading).
+    An unread night clock is only counted (match_tables): it changes nothing
+    unless a card has a night ability."""
+    board = (advice or {}).get("board")
+    if not board or not row or "before" not in row:
+        return []
+    out = []
+    if None not in (row.get("day"), board.get("day")) and board["day"] != row["day"]:
+        out.append("wrong night clock")
+    if "leader" in board and "we_led" in row and (board["leader"] == 0) != bool(row["we_led"]):
+        out.append("wrong player first")
+    for side, whose in enumerate(("our", "their")):
+        read, real = board["players"][side], row["before"][side]
+        if any(real.get(k) is not None and read.get(k) != real[k] for k in ("life", "pillz")):
+            out.append(f"{whose} life and pillz read {read.get('life')} and {read.get('pillz')}, were {real['life']} and {real['pillz']}")
+        if "used" in read and "used" in row and sorted(read["used"]) != sorted(row["used"][side]):
+            out.append(f"{whose} played cards")
+        for text, card in zip(read.get("hand", ()), row.get("hands", ((), ()))[side]):
+            if text != f"{card['name']} {card['power']}/{card['damage']} {card['stars']}* {card['clan']}":
+                out.append(f"{card['name']} read as {text}")
+    return out
 
 
 def _pair(matches, games) -> dict:
@@ -132,7 +157,7 @@ def _compare(advice, row):
 def match_tables(matches, games) -> tuple[list[str], dict]:
     """One table per match, and the counts behind the summary."""
     paired = _pair(matches, games)
-    out, n = [], {"reached": 0, "advised": 0, "odd": 0, "verdicts": defaultdict(lambda: [0, 0])}
+    out, n = [], {"reached": 0, "advised": 0, "odd": 0, "misread": [], "compared": 0, "no clock": 0, "verdicts": defaultdict(lambda: [0, 0])}
     for match_id, m in sorted(matches.items(), key=lambda item: item[1]["start"] or 0):
         game = paired.get(match_id)
         advised = game["rounds"] if game else {}
@@ -154,6 +179,12 @@ def match_tables(matches, games) -> tuple[list[str], dict]:
             if verdict:
                 n["verdicts"][verdict][0] += 1
                 n["verdicts"][verdict][1] += won == 0
+            if advice and row:
+                n["compared"] += 1
+                n["no clock"] += "board" in advice and "day" in advice["board"] and advice["board"]["day"] is None
+                wrong = _misread(advice, row)
+                if wrong:
+                    n["misread"].append((start, match_id, number, wrong))
             chance, odd = "", False
             if advice and advice["win_prob"] is not None:
                 chance = f"{round(100 * advice['win_prob'])}%"
@@ -181,6 +212,10 @@ def _summary(n) -> list[str]:
         total, won = n["verdicts"].get(verdict, (0, 0))
         if total:
             lines.append(f"- {label}: {total} rounds, {won} won")
+    if n["compared"]:
+        lines.append(f"- Suggestions made on a misread board: {len(n['misread'])} of {n['compared']}")
+    if n["no clock"]:
+        lines.append(f"- Suggestions made before the night clock was read: {n['no clock']} of {n['compared']}")
     if n["odd"]:
         lines.append(f"- **{n['odd']} round 1 suggestions with a win chance near 0% or 100%: the model may not handle those cards**")
     return lines
@@ -255,6 +290,10 @@ def report(output="local", hours=12.0, now=None) -> str:
             attention.append((start, match_id, issues))
     if tables:
         lines += ["", "## Match by match"] + tables
+    if counts["misread"]:
+        lines += ["", "## Suggestions made on a misread board", ""]
+        for start, match_id, number, wrong in counts["misread"]:
+            lines.append(f"- {start} (match {str(match_id)[:8]}), round {number}: " + "; ".join(wrong))
     if attention:
         lines += ["", "## Rounds to check", ""]
         for start, match_id, issues in attention:

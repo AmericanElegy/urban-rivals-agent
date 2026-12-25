@@ -247,6 +247,28 @@ class LiveReadinessTests(unittest.TestCase):
         self.assertIn('"their card"', text)
         self.assertNotIn("cccccccc", text)
 
+    def test_session_report_lists_advice_given_on_a_misread_board(self):
+        from urban_rivals.session_report import _misread
+
+        hands = [[{"name": "A", "power": 7, "damage": 4, "stars": 3, "clan": "Rescue"}],
+                 [{"name": "B", "power": 6, "damage": 5, "stars": 3, "clan": "GHEIST"}]]
+        row = {"hands": hands, "day": False, "we_led": True, "used": [[1], [0]],
+               "before": [{"life": 8, "pillz": 6}, {"life": 7, "pillz": 9}]}
+        def board(**changes):
+            return {"board": {"day": False, "leader": 0, "players": [
+                {"life": 8, "pillz": 6, "used": [1], "hand": ["A 7/4 3* Rescue"]},
+                {"life": 7, "pillz": 9, "used": [0], "hand": ["B 6/5 3* GHEIST"]}], **changes}}
+        self.assertEqual(_misread(board(), row), [])
+        self.assertEqual(_misread(board(day=None), row), [])
+        self.assertEqual(_misread(board(day=True, leader=1), row), ["wrong night clock", "wrong player first"])
+        # Live 24 Dec 07:23: a false round 4 with round 3's life and pillz.
+        stale = board(players=[{"life": 13, "pillz": 6, "used": [1], "hand": ["A 7/4 3* Rescue"]},
+                               {"life": 7, "pillz": 12, "used": [], "hand": ["B 5/5 3* GHEIST"]}])
+        self.assertEqual(_misread(stale, row), [
+            "our life and pillz read 13 and 6, were 8 and 6", "their life and pillz read 7 and 12, were 7 and 9",
+            "their played cards", "B read as B 5/5 3* GHEIST"])
+        self.assertEqual(_misread(None, row), [])
+
     def test_session_report_compares_advice_with_what_was_played(self):
         import json, tempfile, time
         from pathlib import Path
