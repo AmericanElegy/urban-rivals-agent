@@ -125,6 +125,46 @@ def keep_advisor_frame(output,capture,result,sequence,run_id,limit=ADVISOR_FRAME
     return folder/name
 
 
+PILL_CORNER=(.01,.11,.085,.24)      # of the canvas; worker.js cuts out the same
+
+
+def corner_colours(image):
+    """Shares of the pill's yellow and purple in the top left corner. The
+    spinning pill gives about .11 and .14, the trophy badge alone .03 and 0."""
+    import numpy as np
+    r,g,b=np.asarray(image.convert("RGB").resize((64,64)),np.int16).transpose(2,0,1)
+    return round(float(((r>190)&(g>150)&(b<90)).mean()),3),round(float(((b>130)&(g<70)&(r>90)).mean()),3)
+
+
+def keep_corners(output,capture,data,run_id):
+    """Log the corner where the game shows a spinning pill while the opponent
+    has a bet panel open (local/advisor-frames/corners.jsonl). In 20 videos a
+    panel closed within a second meant a 0 bet in 10 of 13 leads and 32 of 36
+    answers (25 Dec 2026); whether that holds live is what the log is for."""
+    from PIL import Image
+    rows=[]
+    given=data.get("corners")
+    for c in (given if isinstance(given,list) else [])[:60]:
+        try:
+            if type(c["t"]) not in (int,float) or len(c["jpg"])>20000:
+                continue
+            picture=Image.open(io.BytesIO(base64.b64decode(c["jpg"],validate=True)))
+            if picture.size!=(64,64):
+                continue
+            rows.append((c["t"],*corner_colours(picture),c["jpg"]))
+        except (ValueError,TypeError,KeyError,OSError,binascii.Error):
+            continue
+    w,h=capture.size
+    box=(round(PILL_CORNER[0]*w),round(PILL_CORNER[1]*h),round(PILL_CORNER[2]*w),round(PILL_CORNER[3]*h))
+    rows.append((data["captured_at"],*corner_colours(capture.crop(box)),None))
+    folder=Path(output)/"advisor-frames"
+    folder.mkdir(parents=True,exist_ok=True)
+    with (folder/"corners.jsonl").open("a",encoding="utf-8") as stream:
+        for t,yellow,purple,jpg in rows:
+            stream.write(json.dumps({"time":round(t,3),"run_id":run_id,"yellow":yellow,"purple":purple,
+                                     **({"jpg":jpg} if jpg else {})})+"\n")
+
+
 def keep_watching(output,session,image,result,data,run_id,received):
     """After the Advisor's answer has been sent: keep the frame, its reading
     and how long each part took, and write the session report after a match."""
@@ -137,6 +177,8 @@ def keep_watching(output,session,image,result,data,run_id,received):
         keep_advisor_frame(output,image if capture is None else capture,result,data["sequence"],run_id)
         with (output/"receipts.jsonl").open("a",encoding="utf-8") as stream:
             stream.write(json.dumps({"time":done,**result})+"\n")
+        if "match ended" not in result.get("status",""):
+            keep_corners(output,image if capture is None else capture,data,run_id)
     except OSError:
         pass
     ended="match ended" in result.get("status","")

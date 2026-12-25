@@ -172,6 +172,60 @@ async function currentTab(activeRun, allowFocusPause = false) {
   return validateTarget(tab, window, activeRun.execute);
 }
 
+// Chrome allows two captures a second, whoever asks for them.
+const SHOT_GAP_MS = 510;
+let lastShot = 0;
+let frameWanted = false;
+
+async function captureFrame(windowId) {
+  frameWanted = true;
+  try {
+    const wait = lastShot + SHOT_GAP_MS - Date.now();
+    if (wait > 0) await delay(wait);
+    lastShot = Date.now();
+    return { captured_at: lastShot / 1000, screenshot: await bounded(chrome.tabs.captureVisibleTab(windowId, { format: "png" }), "Visible-tab capture") };
+  } finally {
+    frameWanted = false;
+  }
+}
+
+// While an opponent has the bet panel of a card open, the game shows both
+// players a spinning pill in the top left corner. A frame every two seconds is
+// too coarse to tell how long it was up, so between frames that corner alone is
+// kept (64x64). The bridge only logs it; no advice depends on it.
+const PILL_CORNER = [0.01, 0.11, 0.075, 0.13];
+
+async function cornerPicture(screenshot, g) {
+  const bytes = Uint8Array.from(atob(screenshot.slice(screenshot.indexOf(",") + 1)), (c) => c.charCodeAt(0));
+  const image = await createImageBitmap(new Blob([bytes]));
+  const k = image.width / g.viewportWidth;
+  const [x, y, w, h] = PILL_CORNER;
+  const canvas = new OffscreenCanvas(64, 64);
+  canvas.getContext("2d").drawImage(image, (g.x + x * g.width) * k, (g.y + y * g.height) * k, w * g.width * k, h * g.height * k, 0, 0, 64, 64);
+  image.close();
+  const small = await (await canvas.convertToBlob({ type: "image/jpeg", quality: 0.85 })).arrayBuffer();
+  return btoa(String.fromCharCode(...new Uint8Array(small)));
+}
+
+async function watchCorner(activeRun) {
+  while (run === activeRun) {
+    await delay(40);
+    if (!activeRun.watchCorner || !activeRun.geometry || frameWanted || Date.now() - lastShot < SHOT_GAP_MS) continue;
+    try {
+      const tab = await currentTab(activeRun);
+      if (frameWanted || Date.now() - lastShot < SHOT_GAP_MS) continue;
+      lastShot = Date.now();
+      const t = lastShot / 1000;
+      const screenshot = await bounded(chrome.tabs.captureVisibleTab(tab.windowId, { format: "jpeg", quality: 80 }), "Corner capture");
+      await currentTab(activeRun);          // still the game's tab: nothing else is ever kept
+      const jpg = await cornerPicture(screenshot, activeRun.geometry);
+      if (activeRun.corners.length < 60) activeRun.corners.push({ t, jpg });
+    } catch {
+      await delay(1000);                    // the next frame reports what is wrong
+    }
+  }
+}
+
 // The Advisor never clicks, so it may watch a whole evening of matches and
 // ride out a frame the bridge rejects; Auto-Play keeps its 15-minute limit
 // and stops on the first error.
@@ -243,12 +297,8 @@ async function step(activeRun) {
   }
   activeRun.pausedAt = null;
   const g = await geometry(tab.id);
-  const captured_at = Date.now() / 1000;
   if (!activeRun.advisor) status = "Capturing visible game pixels…";
-  const screenshot = await bounded(
-    chrome.tabs.captureVisibleTab(tab.windowId, { format: "png" }),
-    "Visible-tab capture"
-  );
+  const { captured_at, screenshot } = await captureFrame(tab.windowId);
   if (run !== activeRun) return;
   await currentTab(activeRun);
   if (JSON.stringify(await geometry(tab.id)) !== JSON.stringify(g)) {
@@ -268,6 +318,8 @@ async function step(activeRun) {
     focus_resumed: activeRun.focusResumed === true,
   };
   activeRun.focusResumed = false;
+  activeRun.geometry = g;
+  if (activeRun.corners.length) frame.corners = activeRun.corners.splice(0);
   if (!activeRun.advisor) status = "Reading the captured board locally…";
   activeRun.posting = true;
   const response = await fetch(ENDPOINT + "/step", {
@@ -288,6 +340,8 @@ async function step(activeRun) {
     );
   }
   activeRun.answered = Date.now();
+  // Not on the user's own turn, nor after the match.
+  activeRun.watchCorner = activeRun.advisor && !/match ended| with \d+ Pill/i.test(result.status || "");
   const prefix = activeRun.execute ? "AUTO: " : activeRun.advisor ? "ADVISOR: " : "INSPECT: ";
   status = prefix + (result.status || "Reading canvas");
   if (activeRun.advisor) {
@@ -336,7 +390,8 @@ async function step(activeRun) {
     await delay(80);
     await chrome.debugger.sendCommand({ tabId: tab.id }, "Input.dispatchMouseEvent", { type: "mouseReleased", ...point, buttons: 0 });
   }
-  await delay(250);
+  // The corner is watched as often as Chrome allows: captureFrame waits then.
+  if (!activeRun.watchCorner) await delay(250);
 }
 
 chrome.debugger.onDetach.addListener((source) => {
@@ -448,6 +503,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
       advisor,
       sequence: 0,
       started: Date.now(),
+      corners: [],
     };
     if (activeRun.execute) {
       try {
@@ -482,6 +538,7 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     status = advisor ? "Connected; Advisor HUD active (F8 or the Flag button marks a misread)" : "Connected; waiting for the first capture";
     reply({ status });
     void loop(activeRun);
+    if (advisor) void watchCorner(activeRun);
   })().catch((error) => {
     status = error.message;
     reply({ error: status });
