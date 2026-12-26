@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from .engine import Card, Move, Player, State, final_value, parse_effect, resolve, tie_value
 from .solver import advise
 from .star_catalog import StarCatalog
-from .mode_policy import recommend_move, VALID_MODES
+from .mode_policy import recommend_move, round_outlook, VALID_MODES
 
 
 _FRENCH = ((r"tour\s*de\s*l\W?\s*adversaire", "OPPONENT'S TURN"), (r"ton\s*tour", "YOUR TURN"),
@@ -2183,6 +2183,52 @@ class VisionSession:
         self._min_attempts=0
         self._fury_attempts=0
 
+    def _advised(self,rec,state,observed):
+        """The advice as the HUD gets it, with what it does in this round."""
+        said={**rec.to_dict(),"round":state.round}
+        try:
+            outlook=round_outlook(state,0,Move(rec.card_index,rec.pillz,rec.fury),observed)
+        except Exception:
+            outlook=None        # an extra line must never cost the advice
+        if outlook is not None:
+            said["outlook"]=outlook
+        return said
+
+    def pictures_missed(self,seconds):
+        """The bridge, before a frame that comes long after the last one (the
+        player looked at another window): the board may be another match's."""
+        if self.advisor and self.state is not None:
+            self._pause,self._pause_looks=seconds,0
+
+    PAUSE_RESULT=100    # seconds
+    SAME_HANDS=6        # of the 8 titles
+    PAUSE_LOOKS=3
+
+    def _after_pause(self,image,board_shown):
+        """Whether to read on after such a pause. The run used to start afresh
+        after a minute: twice on 26 Dec 2026 the match under way lost its
+        result, a round, and what earlier rounds left running."""
+        if not board_shown:
+            return False
+        import difflib
+        same=read=0
+        for side,(name_y,*_) in enumerate(self.reader.CARD_ROWS):
+            for i,card in enumerate(self.state.players[side].hand):
+                x=self.reader.CENTERS[i]
+                text=((self.reader.raised_title(image,x,.8) or self.reader.title(image,(x-.055,name_y-.02,x+.065,name_y+.08),.8))
+                      if side==1 else self.reader.card_name(image,x,name_y,side,.8))
+                read+=len(normalize(text or ""))>=3
+                same+=difflib.SequenceMatcher(None,normalize(text or ""),normalize(card.name)).ratio()>=.75
+        if same>=self.SAME_HANDS:
+            self._pause=None
+            return True
+        self._pause_looks+=1
+        if self._pause_looks>=self.PAUSE_LOOKS or (read>=7 and same<=4):
+            self._end_match()
+            self._next_match()
+            return True
+        return False
+
     def _note_round3_hud(self,image):
         """Advisor, after a board was read: HUD readings of frames with no
         stake panel open, so our pillz are not yet lowered by a round-4
@@ -2428,9 +2474,9 @@ class VisionSession:
                 moves[(rec.card_index,rec.pillz,rec.fury)]=rec
             if len(moves)==1:
                 rec=next(iter(moves.values()))
-                self._last_recommendation={**rec.to_dict(),"round":4}
                 self.reader.round_seen=4
                 board=next(iter(boards))
+                self._last_recommendation=self._advised(rec,board,boards[board]) if len(boards)==1 else {**rec.to_dict(),"round":4}
                 result={"status":f"Advisor: {rec.reason}","round":4,
                         "cards":[[c.name for c in p.hand] for p in board.players],
                         "board":board_summary(board,boards[board]),
@@ -2494,6 +2540,9 @@ class VisionSession:
         lead=getattr(self,"_lead_boards",None)
         if state.round==3 and lead is not None and lead[0]==state and len(lead[1])==1:
             befores.append(lead[1][0])
+        # Already written from their turn over the next board, when they left
+        # there (live, 26 Dec 2026: two rounds logged twice).
+        befores=[b for b in befores if getattr(self,"_recorded",None)!=(self.session_id,b.round)]
         # "After 4 rounds" or "K.O. in round 2" on the result screen says which
         # round was the last. Without that board there is nothing to rebuild.
         played=getattr(self,"_rounds_played",None)
@@ -2796,6 +2845,7 @@ class VisionSession:
         self.state=self.submitted=None
         self._finished=False
         self._last_recommendation=None
+        self._pause=None
         self._unread=self._looked=0
         self.reader.round_seen=None
         self.board_candidate=self.board_candidate_at=None
@@ -2968,6 +3018,13 @@ class VisionSession:
         gone=self.advisor and not self.execute and "opponentleft" in norm
         if gone and title is None:
             title="victory"
+        paused=getattr(self,"_pause",None) if self.state is not None else None
+        ended=gone or "playagain" in norm
+        if paused is not None and ended and paused>=self.PAUSE_RESULT:
+            # Time enough for a whole other match: whose result is this?
+            self._finished=True
+        elif paused is not None and not ended and not self._after_pause(image,round_scene):
+            return {"status":"Waiting for a readable YOUR TURN board","action":None}
         if gone or "playagain" in norm and (title is not None
                                     or (self.advisor and not self.execute and "battlelog" in norm)):
             if self.advisor:
@@ -3067,7 +3124,7 @@ class VisionSession:
             if not self.execute:
                 if self.advisor:
                     rec = recommend_move(self.state, side=0, observed_card=board.observed_card, mode=self.mode)
-                    self._last_recommendation = {**rec.to_dict(),"round":self.state.round}
+                    self._last_recommendation = self._advised(rec,self.state,board.observed_card)
                     self._unread=0
                     # Its round may have been guessed, with "ROUND n" hidden.
                     self.reader.round_seen=self.state.round

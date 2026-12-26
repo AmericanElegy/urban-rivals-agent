@@ -188,7 +188,7 @@ test("the Advisor rides out a rejected frame as a fresh run and saves a flag",as
   await new Promise(resolve=>listener({type:"stop"},popup,resolve));
 });
 
-test("a tab hidden for a moment keeps the Advisor's run, a long pause does not",async()=>{
+test("a tab hidden for a moment keeps the Advisor's run, a very long pause does not",async()=>{
   let listener;
   let visible=true;
   let hiddenChecks=0;
@@ -251,7 +251,9 @@ test("a tab hidden for a moment keeps the Advisor's run, a long pause does not",
     warning="Can't read round 3";
     await until(()=>shown.includes(warning));
     warning=undefined;
-    const later=await hide(61000);
+    // A minute or more: the session itself checks the hands then.
+    assert.equal((await hide(90000)).run_id,run);
+    const later=await hide(301000);
     assert.notEqual(later.run_id,run);
     assert.equal(stops[0],run);
   }finally{

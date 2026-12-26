@@ -25,4 +25,8 @@ test("a warning takes the place of older advice, and advice names its round", as
   assert.equal(hud().children[0].textContent, "⚠ Can't read round 3");
   window.__urAgentOverlay.showRecommendation({ card_name: "Jean", stars: 2, power: 8, damage: 1, pillz: 0, win_prob: 1, mode: "efc", round: 3 });
   assert.match(hud().innerHTML, /ROUND 3[\s\S]*Jean/);
+  assert.match(hud().innerHTML, /Win match:<\/strong> 100%/);
+  assert.doesNotMatch(hud().innerHTML, /This round/);
+  window.__urAgentOverlay.showRecommendation({ card_name: "C-Ortez", stars: 5, power: 8, damage: 8, pillz: 0, win_prob: .78, mode: "efc", round: 2, outlook: "expect to lose it, saving pillz" });
+  assert.match(hud().innerHTML, /This round:<\/strong> expect to lose it, saving pillz/);
 });

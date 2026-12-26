@@ -230,12 +230,12 @@ async function watchCorner(activeRun) {
 // ride out a frame the bridge rejects; Auto-Play keeps its 15-minute limit
 // and stops on the first error.
 const ADVISOR_LIMIT_MS = 4 * 60 * 60 * 1000;
-const ADVISOR_RETRIES = 40;      // about two minutes of unreadable frames or a hidden tab
+const ADVISOR_RETRIES = 100;     // about five minutes of unreadable frames or a hidden tab
 // A capture that failed before reaching the bridge (tab hidden for a moment)
 // leaves the run good. A fresh one forgets the match: round 1 was not recorded
-// and played cards were misread, live 23 Dec 2026. After a longer pause the
-// board may belong to another match.
-const KEEP_RUN_MS = 60 * 1000;
+// and played cards were misread, live 23 Dec 2026. After more than a minute the
+// session checks that the board still shows the same hands (_after_pause).
+const KEEP_RUN_MS = 5 * 60 * 1000;
 
 async function loop(activeRun) {
   let failures = 0;

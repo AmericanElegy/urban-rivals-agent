@@ -28,7 +28,7 @@ class BetPlacedTests(unittest.TestCase):
 
         def recommend(state, **_):
             self.advised.append(state.players[0].pillz)
-            return SimpleNamespace(reason=f"bet of {state.players[0].pillz}", to_dict=lambda: {"pillz": state.players[0].pillz})
+            return SimpleNamespace(card_index=next(i for i in range(4) if i not in state.players[0].used), pillz=0, fury=False, reason=f"bet of {state.players[0].pillz}", to_dict=lambda: {"pillz": state.players[0].pillz})
         for name, value in (("recommend_move", recommend), ("board_summary", lambda *a: {})):
             patch = mock.patch.object(vision, name, value)
             patch.start()
@@ -37,6 +37,14 @@ class BetPlacedTests(unittest.TestCase):
     def run_boards(self, *boards):
         self.boards = list(boards)
         return [self.session.step(None) for _ in boards]
+
+    def test_the_line_about_the_round_never_costs_the_advice(self):
+        with mock.patch.object(vision, "round_outlook", side_effect=RuntimeError):
+            shown, = self.run_boards(board(7))
+        self.assertEqual(shown["status"], "Advisor: bet of 7")
+        with mock.patch.object(vision, "round_outlook", return_value="expect to lose it"):
+            shown, = self.run_boards(board(7))
+        self.assertEqual(shown["recommendation"]["outlook"], "expect to lose it")
 
     def test_the_paid_bet_is_not_a_new_turn(self):
         first, paid = self.run_boards(board(7), board(0))
@@ -62,7 +70,7 @@ class BetPlacedTests(unittest.TestCase):
             if state.players[0].life == 10:
                 raise ValueError("Leader cannot observe an opponent lead card")
             self.advised.append(state.players[0].pillz)
-            return SimpleNamespace(reason="ok", to_dict=lambda: {"pillz": state.players[0].pillz})
+            return SimpleNamespace(card_index=next(i for i in range(4) if i not in state.players[0].used), pillz=0, fury=False, reason="ok", to_dict=lambda: {"pillz": state.players[0].pillz})
         with mock.patch.object(vision, "recommend_move", recommend):
             first, bad, after = self.run_boards(board(7), board(7, life=10), board(7))
         self.assertIn("not readable", bad["status"])
@@ -143,7 +151,7 @@ class BetPlacedTests(unittest.TestCase):
             if state.round == 3 and not failed:
                 failed.append(state)
                 raise ValueError("Leader cannot observe an opponent lead card")
-            return SimpleNamespace(reason="ok", to_dict=lambda: {})
+            return SimpleNamespace(card_index=next(i for i in range(4) if i not in state.players[0].used), pillz=0, fury=False, reason="ok", to_dict=lambda: {})
         with mock.patch.object(vision, "recommend_move", recommend):
             self.run_boards(board(7), board(5, later), board(5, later))
         self.assertEqual(written, [3])

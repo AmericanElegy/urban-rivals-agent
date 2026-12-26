@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from .engine import Move, State
+from .engine import Move, State, resolve
 from .planner import plan
 
 VALID_MODES = ("training", "efc", "tourney")
@@ -70,6 +70,32 @@ class Recommendation:
             "mode": self.mode,
             "reason": self.reason,
         }
+
+
+def round_outlook(state: State, side: int, move: Move, observed_card: int | None) -> str | None:
+    """What this move does in this round alone, in words for the player: the
+    win chance beside it is the match's (live, 26 Dec 2026: 78% on a bet of 0
+    that could not win its round looked like a mistake). None when it depends
+    on which card they answer with."""
+    other = state.players[1 - side]
+    cards = [observed_card] if observed_card is not None else [i for i in range(len(other.hand)) if i not in other.used]
+    beaten = []
+    for card in cards:
+        for bid in range(other.pillz + 1):
+            theirs = Move(card, bid, False)
+            try:
+                after = resolve(state, *((move, theirs) if side == 0 else (theirs, move)))
+            except ValueError:
+                return None
+            beaten.append(after.players[side].last_won is True)
+    if not any(beaten):
+        return "expect to lose it, saving pillz" if move.pillz == 0 and not move.fury and state.round < 4 else "expect to lose it"
+    if all(beaten):
+        return "wins, whatever they bet"
+    most = sum(beaten) - 1
+    if len(cards) == 1 and all(beaten[:most + 1]):
+        return "wins only if they bet 0" if most == 0 else f"wins if they bet {most} or less"
+    return None
 
 
 def recommend_move(

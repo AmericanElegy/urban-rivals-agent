@@ -103,6 +103,8 @@ def save_flag(output,note="",frames=None,results=None):
     return folder
 
 
+# Longer without a picture: the session checks that it is still the same match.
+PAUSE_SECONDS=60
 ADVISOR_FRAME_LIMIT=4000
 
 
@@ -420,6 +422,11 @@ def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factor
                 if session.execute and data.get("focus_resumed"):
                     session.reset_stability()
                 received=time.time()
+                if watching:
+                    missed=data["captured_at"]-getattr(session,"_last_picture",data["captured_at"])
+                    session._last_picture=data["captured_at"]
+                    if missed>PAUSE_SECONDS and hasattr(session,"pictures_missed"):
+                        session.pictures_missed(missed)
                 still=still_ended(session,image) if watching else None
                 if still is not None:
                     # As often as before, without the reading.

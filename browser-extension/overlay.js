@@ -75,13 +75,15 @@
     const hud = hudBox();
     const winPct = Math.round((rec.win_prob ?? 0.5) * 100);
     const furyText = rec.fury ? "ON" : "OFF";
+    const outlook = rec.outlook ? `<div style="color:#fde68a;margin-top:2px;"><strong>This round:</strong> ${rec.outlook}</div>` : "";
     hud.innerHTML = `
       <div style="font-weight:700;color:#8ab4f8;margin-bottom:4px;">
         UR Agent · ${(rec.mode || "training").toUpperCase()}${rec.round ? ` · ROUND ${rec.round}` : ""}
       </div>
       <div><strong>Card:</strong> ${rec.card_name} (${rec.stars}★ · ${rec.power}/${rec.damage})</div>
       <div><strong>Pillz:</strong> ${rec.pillz} &nbsp;|&nbsp; <strong>Fury:</strong> ${furyText}</div>
-      <div style="color:#a7f3d0;margin-top:2px;"><strong>Est. Win:</strong> ${winPct}%</div>
+      <div style="color:#a7f3d0;margin-top:2px;"><strong>Win match:</strong> ${winPct}%</div>
+      ${outlook}
     `;
   }
 

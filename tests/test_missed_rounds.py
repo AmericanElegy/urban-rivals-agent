@@ -88,6 +88,59 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(s.recorder.results, [("victory", True)])
         self.assertEqual((before, seen, marks), (start, after, {"single_read": True}))
 
+    def test_that_round_is_not_written_twice(self):
+        # Live, 26 Dec 2026: the HUD had shown its end as well.
+        start, after = self.round_one()
+        s = self.session(start, Reader(None, ""))
+        s._next_board = (start, self.board(after))
+        s._final_huds = (start, {tuple(hud(after)[k] for k in ("our_life", "opponent_life", "our_pillz", "opponent_pillz"))})
+        s._clash_pair = lambda: (0, 1)
+        s._end_match("victory", tuple(p.life for p in after.players), left=True)
+        self.assertEqual(len(s.recorder.rounds), 1)
+
+    def paused(self, titles, seconds=90):
+        start, _ = self.round_one()
+        reader = Reader(hud(start), "")
+        reader.CARD_ROWS, reader.CENTERS = ((.5,), (.1,)), CanvasReader.CENTERS
+        shown = {(side, x): name for side, row in enumerate(titles) for x, name in zip(reader.CENTERS, row)}
+        reader.raised_title = lambda image, x, score: ""
+        reader.title = lambda image, box, score: shown[(1, min(reader.CENTERS, key=lambda c: abs(c - box[0] - .055)))]
+        reader.card_name = lambda image, x, y, side, score: shown[(0, x)]
+        s = self.session(start, reader)
+        s.pictures_missed(seconds)
+        return s, s.session_id
+
+    def test_a_pause_in_the_pictures_keeps_the_match(self):
+        # Live, 26 Dec 2026: 97 s in another window, and round 3 and the result were lost.
+        names = [[c.name for c in p.hand] for p in ROUND3.players]
+        s, match = self.paused([names[0], names[1][:2] + ["", "x"]])        # two unread
+        self.assertFalse(s._after_pause(None, False))                       # their turn: wait
+        self.assertTrue(s._after_pause(None, True))
+        self.assertEqual((s.session_id, s._pause), (match, None))
+        self.assertIsNotNone(s.state)
+
+    def test_another_match_after_a_pause_starts_afresh(self):
+        names = [[c.name for c in p.hand] for p in ROUND3.players]
+        s, match = self.paused([names[0], ["Akem", "Lavey", "Marina", "Drava"]])
+        self.assertTrue(s._after_pause(None, True))
+        self.assertNotEqual(s.session_id, match)
+        self.assertIsNone(s.state)
+        s, match = self.paused([["", "", "", ""], ["", "", "", ""]])        # cards still moving
+        self.assertEqual([s._after_pause(None, True) for _ in range(3)], [False, False, True])
+        self.assertNotEqual(s.session_id, match)
+
+    def test_what_the_advice_does_in_this_round(self):
+        from urban_rivals.mode_policy import round_outlook
+        big, small = Card("Big", 8, 8, 5, "A"), Card("Small", 7, 4, 3, "B")
+        huracan = Card("Magistrado", 7, 4, 3, "B", ability=parse_effect("+1 Attack Per Life Left"))
+        def said(theirs, bid, observed=0, state_round=2):
+            players = Player((big,) * 4, 10, 12, (3,)), Player((theirs,) * 4, 17, 7, (3,))
+            return round_outlook(State(players, leader=1, round=state_round, day=False), 0, Move(0, bid), observed)
+        self.assertEqual(said(huracan, 0), "expect to lose it, saving pillz")       # 8 against 24
+        self.assertEqual(said(small, 0), "wins only if they bet 0")                  # 8 against 7
+        self.assertEqual(said(small, 2), "wins if they bet 2 or less")               # 24 against 21
+        self.assertEqual(said(small, 12), "wins, whatever they bet")
+
     def test_a_round_already_recorded_is_not_written_again(self):
         start, after = self.round_one()
         s = self.session(start)
