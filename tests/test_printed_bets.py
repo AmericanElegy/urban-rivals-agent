@@ -118,6 +118,16 @@ class PrintedBetTests(unittest.TestCase):
         for card, seen in ((found.players[0].hand[3], ("Scylla Cr", 6, 3, 2)), (found.players[1].hand[1], ("Caballine", 8, 2, 2))):
             self.assertEqual((card.name, card.power, card.damage, card.stars), seen)
 
+    def test_a_card_with_white_stars_shrunk_beside_their_lead(self):
+        # Dark Kerozinn, in hand, was taken for played (25 Dec 2026): 11 frames
+        # of round 2 without advice.
+        reader, board = self.board("browser_dec26_white_stars_shrunk.jpg")
+        self.assertEqual([[reader.grey_card(board, x, side) for x in reader.CENTERS] for side in (0, 1)],
+                         [[False, False, False, True], [True, False, False, False]])
+        found = reader.board(board, allow_mid_match=True)
+        self.assertEqual((found.state.round, found.observed_card), (2, 2))
+        self.assertEqual([p.used for p in found.state.players], [(3,), (0,)])
+
     def test_the_hud_in_a_window_of_another_size(self):
         # Live, 23 Dec 2026: the window grew to 1767 wide in round 2. The cards
         # grow with it, the HUD does not: no life was read again, no advice given.

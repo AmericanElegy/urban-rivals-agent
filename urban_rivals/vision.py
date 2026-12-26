@@ -1153,6 +1153,12 @@ class CanvasReader:
         red=(((hue<6)|(hue>168))&(sat>150)&(val>100)).sum()*(1318/w)**2
         if blue>=133 and red>=60:
             return False
+        # Beside a raised card the others shrink to 80%, and so does the blue
+        # icon (Dark Kerozinn, live 25 Dec 2026: 59 to 76, with 36 to 41 lit
+        # pixels of his white stars; no advice for a whole round). A played
+        # card has its bar; the cards of a fight light up no stars there.
+        if lit>=25 and blue>=50 and red>=60 and CanvasReader.printed_lead(None,image,x,side) is None:
+            return False
         # Ld frames: white stars, violet and pink icons (Gregor Ld, live 23
         # Dec 2026: a card in hand taken for played). Read inside the frame,
         # away from the scenery; a played card there has its bar.
