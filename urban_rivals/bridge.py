@@ -12,6 +12,7 @@ from urllib.parse import urlparse
 from .vision import VisionSession, RecognitionError
 from .mode_policy import VALID_MODES
 from .calibration import load_calibration, load_saved_calibration, save_calibration
+from .players import PlayerBook
 from .recorder import MatchRecorder
 
 SCHEMA="urban-rivals/frame/v1"
@@ -383,7 +384,8 @@ def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factor
                             reader_class=CanvasReader
                         sessions[run_id]=session_factory(reader=reader_class(ocr=shared_ocr,catalog=shared_catalog),execute=is_exec,mode=data["mode"],advisor=is_advisor,
                                                           **({"calibration":load_saved_calibration(output/"calibration.json"),
-                                                              "recorder":MatchRecorder(output/"matches.jsonl")}
+                                                              "recorder":MatchRecorder(output/"matches.jsonl"),
+                                                              "players":PlayerBook(output)}
                                                              if session_factory is VisionSession else {}))
                     else:
                         if session_factory is VisionSession:
@@ -452,6 +454,8 @@ def serve(host="127.0.0.1",port=8876,execute=False,output="local",session_factor
                     self.send(200,result)
                     try:
                         keep_watching(output,session,image,result,data,run_id,received)
+                        if hasattr(session,"note_opponent") and not frame_waiting():
+                            session.note_opponent(image)
                         if result["status"].startswith("Waiting") and hasattr(session,"look_ahead"):
                             session.look_ahead(image,frame_waiting)
                     except Exception:

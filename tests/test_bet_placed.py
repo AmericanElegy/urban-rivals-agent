@@ -38,6 +38,27 @@ class BetPlacedTests(unittest.TestCase):
         self.boards = list(boards)
         return [self.session.step(None) for _ in boards]
 
+    def test_a_paid_board_that_stands_still_is_not_advised_on(self):
+        # Live, 26 Dec 2026: 12 pillz on many frames, then 7 on two.
+        last = self.run_boards(board(7), board(7), board(2), board(2), board(2))[-1]
+        self.assertIn("bet placed", last["status"])
+        self.assertEqual(set(self.advised), {7})
+        self.assertEqual(self.session.state.players[0].pillz, 7)
+
+    def test_a_result_screen_still_moving_in_is_looked_at_again(self):
+        # Live, 26 Dec 2026: "DRAW", its lives readable three looks later.
+        self.session.recorder = SimpleNamespace(finish=lambda *a, **k: None)
+        self.run_boards(board(7))
+        self.reader.round_scene = lambda image: False
+        self.reader.text = lambda *a, **k: "DRAW PLAY AGAIN BATTLE LOG"
+        lives = [None, None, (4, 4)]
+        self.reader.result_lives = lambda image: lives.pop(0)
+        ended = []
+        with mock.patch.object(self.session, "_end_match", lambda *a: ended.append(a)):
+            said = [self.session.step(None)["status"] for _ in range(3)]
+        self.assertEqual(ended, [(None, (4, 4), False)])
+        self.assertEqual(["reading the result" in s for s in said], [True, True, False])
+
     def test_the_line_about_the_round_never_costs_the_advice(self):
         with mock.patch.object(vision, "round_outlook", side_effect=RuntimeError):
             shown, = self.run_boards(board(7))

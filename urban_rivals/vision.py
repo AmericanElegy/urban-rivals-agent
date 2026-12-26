@@ -563,9 +563,27 @@ class CanvasReader:
     # on the top row whether we won or lost (the gold frame marks the winner).
     RESULT_LIVES=((.85,.33,.93,.45),(.85,.62,.93,.75))
 
+    def opponent_name(self,image):
+        """("SKY6Z", "their club"): the opponent as the match screen names them
+        top left, or None. The club may be missing. Same name on every frame
+        of 39 of 40 matches of 26 Dec 2026."""
+        import numpy as np
+        detect=getattr(self.ocr,"detect",None)
+        if detect is None or not hasattr(image,"crop"):
+            return None
+        w,h=image.size
+        crop=image.crop((int(.048*w),int(.022*h),int(.165*w),int(.115*h))).convert("RGB")
+        crop=crop.resize((crop.width*3,crop.height*3))
+        found,_=detect(np.array(crop)[:,:,::-1].copy(),False)
+        lines=sorted((min(p[1] for p in box)/crop.height,str(text).strip()) for box,text,score in (found or [])
+                     if float(score)>=.75)
+        if not lines or lines[0][0]>.45 or len(re.sub(r"\W|_","",lines[0][1]))<2:
+            return None
+        return lines[0][1],lines[1][1] if len(lines)>1 else ""
+
     def opponent_rank(self,image):
         """("Titan", 157): the title and level the result screen prints under
-        the opponent's name, or None. The name and the club are not kept.
+        the opponent's name, or None. The name is read elsewhere (opponent_name).
         Read right on 23 of 25 result screens of 24 Dec 2026; the other two
         were covered."""
         import numpy as np
@@ -2149,7 +2167,7 @@ class CanvasReader:
 
 class VisionSession:
     """Single-match, single-action-per-frame state machine. Defaults to inspect."""
-    def __init__(self, reader=None, execute=False, iterations=500, clock=time.monotonic, mode="training", advisor=False, calibration=None, recorder=None):
+    def __init__(self, reader=None, execute=False, iterations=500, clock=time.monotonic, mode="training", advisor=False, calibration=None, recorder=None, players=None):
         if mode not in VALID_MODES:
             raise ValueError(f"Unsupported mode: {mode!r}")
         self.reader=reader or CanvasReader()
@@ -2177,6 +2195,8 @@ class VisionSession:
         self.calibration=calibration
         # Optional MatchRecorder: logs what each opponent actually played.
         self.recorder=recorder
+        # Optional PlayerBook: who each opponent was, and what they did before.
+        self.players=players
         self._finished=False
         self.fury_on=False
         self.expected_damage=None
@@ -2194,6 +2214,38 @@ class VisionSession:
             said["outlook"]=outlook
         return said
 
+    def note_opponent(self,image):
+        """Advisor, once a frame is answered: read who this match is against,
+        until two frames agree, and keep it. Never delays the advice."""
+        if (self.players is None or not self.advisor or self.execute or self.state is None or self._finished
+                or getattr(self,"_rival",None) or not hasattr(self.reader,"opponent_name")):
+            return
+        looks=getattr(self,"_rival_looks",[])
+        if len(looks)>=8:
+            return
+        who=self.reader.opponent_name(image)
+        if who is not None:
+            from .players import name_key
+            if any(name_key(who[0])==name_key(w[0]) for w in looks if w):
+                self._rival=who
+                self.players.note(self.session_id,*who)
+                self.players.load(again=True)   # now, not while advice is awaited
+        self._rival_looks=looks+[who]
+
+    def _with_rival(self,res):
+        """What this opponent did before, as a note beside the advice."""
+        rival,advice=getattr(self,"_rival",None),res.get("recommendation")
+        if not rival or not advice or self.players is None or self.state is None or self._finished:
+            return res
+        key=(self.session_id,self.state,getattr(self,"observed",None))
+        try:
+            if getattr(self,"_rival_note",(None,))[0]!=key:
+                self._rival_note=(key,self.players.about(*rival,self.state,key[2],but=self.session_id))
+        except Exception:
+            self._rival_note=(key,None)         # a note must never cost the advice
+        note=self._rival_note[1]
+        return {**res,"recommendation":{**advice,"rival":note}} if note else res
+
     def pictures_missed(self,seconds):
         """The bridge, before a frame that comes long after the last one (the
         player looked at another window): the board may be another match's."""
@@ -2201,6 +2253,7 @@ class VisionSession:
             self._pause,self._pause_looks=seconds,0
 
     PAUSE_RESULT=100    # seconds
+    RESULT_LOOKS=3      # at a result screen that shows neither title nor lives yet
     SAME_HANDS=6        # of the 8 titles
     PAUSE_LOOKS=3
 
@@ -2845,6 +2898,7 @@ class VisionSession:
         self.state=self.submitted=None
         self._finished=False
         self._last_recommendation=None
+        self._rival,self._rival_looks=None,[]
         self._pause=None
         self._unread=self._looked=0
         self.reader.round_seen=None
@@ -2883,7 +2937,9 @@ class VisionSession:
         """The same round again, but with fewer of our pillz: our bet is paid
         while the banner still says YOUR TURN for a moment (live, 14 Dec 2026:
         it advised a 0-pillz card and recorded round 2 as starting with 0).
-        The same reading twice in a row corrects a first one that was wrong."""
+        The same reading twice in a row corrects a first one that was wrong,
+        unless that one was itself read twice (live, 26 Dec 2026: the paid
+        board stood still for two looks and was advised on)."""
         old,new=self.state,board.state
         lead=getattr(self,"_lead_boards",None)
         if (old is not None and old.round==3 and new.round==4 and lead is not None
@@ -2901,10 +2957,16 @@ class VisionSession:
                 or [p.used for p in new.players]!=[p.used for p in old.players]
                 or new.players[0].pillz>=old.players[0].pillz):
             self._paid_board=None
+            steady=getattr(self,"_steady",None)
+            self._steady=(new,steady[1]+1 if steady and steady[0]==new else 1)
             return False
         seen=(new,board.observed_card)
+        steady=getattr(self,"_steady",None)
+        if steady and steady[0]==old and steady[1]>=2:
+            return True
         if getattr(self,"_paid_board",None)==seen:
             self._paid_board=None
+            self._steady=(new,2)
             return False
         self._paid_board=seen
         return True
@@ -2917,7 +2979,7 @@ class VisionSession:
         # "Used cards must match the round number" mid-match). Skip the frame.
         kept=(self.state,getattr(self,"observed",None))
         try:
-            return self._step(image)
+            return self._with_rival(self._step(image))
         except RecognitionError:
             raise
         except ValueError as error:
@@ -3025,6 +3087,12 @@ class VisionSession:
             self._finished=True
         elif paused is not None and not ended and not self._after_pause(image,round_scene):
             return {"status":"Waiting for a readable YOUR TURN board","action":None}
+        if not ended and getattr(self,"_result_looks",0):
+            # The result screen went before its lives could be read.
+            self._result_looks=0
+            if self.state is not None:
+                self._end_match()
+                self._next_match()
         if gone or "playagain" in norm and (title is not None
                                     or (self.advisor and not self.execute and "battlelog" in norm)):
             if self.advisor:
@@ -3036,6 +3104,12 @@ class VisionSession:
                         lives=self.reader.result_lives(image)
                     except (RecognitionError,ValueError):
                         lives=None
+                    looks=getattr(self,"_result_looks",0)
+                    if title is None and lives is None and looks<self.RESULT_LOOKS:
+                        # Still moving in (live, 26 Dec 2026: a draw was lost).
+                        self._result_looks=looks+1
+                        return {"status":"Advisor: match ended; reading the result","action":None,"clear":True}
+                self._result_looks=0
                 self._rank=None
                 if self.state is not None and not self._finished and hasattr(self.reader,"opponent_rank"):
                     self._rank=self.reader.opponent_rank(image)

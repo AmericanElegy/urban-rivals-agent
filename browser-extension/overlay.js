@@ -70,12 +70,16 @@
     hudBox().replaceChildren(line);
   }
 
+  // A player's name is their own text: never let it act as page code.
+  const plain = (text) => String(text).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
   function showRecommendation(rec) {
     if (!rec) return;
     const hud = hudBox();
     const winPct = Math.round((rec.win_prob ?? 0.5) * 100);
     const furyText = rec.fury ? "ON" : "OFF";
     const outlook = rec.outlook ? `<div style="color:#fde68a;margin-top:2px;"><strong>This round:</strong> ${rec.outlook}</div>` : "";
+    const rival = rec.rival ? `<div style="border-top:1px solid rgba(255,255,255,0.15);margin-top:6px;padding-top:5px;max-width:290px;color:#cbd5e1;font-size:12px;"><strong>${plain(rec.rival.name)}</strong>${rec.rival.lines.map((line) => `<div>${plain(line)}</div>`).join("")}</div>` : "";
     hud.innerHTML = `
       <div style="font-weight:700;color:#8ab4f8;margin-bottom:4px;">
         UR Agent · ${(rec.mode || "training").toUpperCase()}${rec.round ? ` · ROUND ${rec.round}` : ""}
@@ -84,6 +88,7 @@
       <div><strong>Pillz:</strong> ${rec.pillz} &nbsp;|&nbsp; <strong>Fury:</strong> ${furyText}</div>
       <div style="color:#a7f3d0;margin-top:2px;"><strong>Win match:</strong> ${winPct}%</div>
       ${outlook}
+      ${rival}
     `;
   }
 

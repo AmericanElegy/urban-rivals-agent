@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from .engine import Move, State, resolve
+from .engine import Move, State, final_value, resolve
 from .planner import plan
 
 VALID_MODES = ("training", "efc", "tourney")
@@ -98,6 +98,36 @@ def round_outlook(state: State, side: int, move: Move, observed_card: int | None
     return None
 
 
+def best_last_bet(state: State, side: int, move: Move, observed_card: int | None, allow_fury: bool = True) -> Move:
+    """In the last round, a bet that does at least as well as `move` against
+    every reply and better against some; else `move`. Pillz left over are worth
+    nothing then, but the solver calls two bets equal when they differ only
+    against a reply it never expects (live, 26 Dec 2026: 5 + Fury advised
+    where 7 + Fury also beat a bet of 4)."""
+    me, other = state.players[side], state.players[1 - side]
+    if len(me.hand) - len(me.used) != 1:
+        return move
+
+    def bets(player, card, fury=True):
+        return [Move(card, n, f) for f in ((False, True) if fury else (False,)) for n in range(player.pillz - 3 * f + 1)]
+    cards = [observed_card] if observed_card is not None else [i for i in range(len(other.hand)) if i not in other.used]
+    replies = [m for card in cards for m in bets(other, card)]
+
+    def results(mine):
+        ends = (resolve(state, *((mine, t) if side == 0 else (t, mine))) for t in replies)
+        return [final_value(e) if side == 0 else 1 - final_value(e) for e in ends]
+    try:
+        now = results(move)
+        best, most = move, sum(now)
+        for mine in bets(me, move.card, allow_fury):
+            found = results(mine)
+            if sum(found) > most and all(a >= b for a, b in zip(found, now)):
+                best, most = mine, sum(found)
+    except ValueError:              # a pairing the engine refuses
+        return move
+    return best
+
+
 def recommend_move(
     state: State,
     side: int = 0,
@@ -133,6 +163,8 @@ def recommend_move(
             if alt_p >= best_prob * 0.7:
                 best_move = alt_m
                 best_prob = alt_p
+
+    best_move = best_last_bet(state, side, best_move, observed_card, allow_fury_flag)
 
     card = player.hand[best_move.card]
     stars = card.stars or 1

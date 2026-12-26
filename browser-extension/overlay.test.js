@@ -29,4 +29,9 @@ test("a warning takes the place of older advice, and advice names its round", as
   assert.doesNotMatch(hud().innerHTML, /This round/);
   window.__urAgentOverlay.showRecommendation({ card_name: "C-Ortez", stars: 5, power: 8, damage: 8, pillz: 0, win_prob: .78, mode: "efc", round: 2, outlook: "expect to lose it, saving pillz" });
   assert.match(hud().innerHTML, /This round:<\/strong> expect to lose it, saving pillz/);
+  window.__urAgentOverlay.showRecommendation({ card_name: "Jean", stars: 2, power: 8, damage: 1, pillz: 0, win_prob: 1, mode: "efc", round: 1,
+    rival: { name: "<img src=x>", lines: ["Met 2 times before: you won 1, lost 1", "Endo: bet 4 last time"] } });
+  assert.match(hud().innerHTML, /&#60;img src=x&#62;/);
+  assert.doesNotMatch(hud().innerHTML, /<img/);
+  assert.match(hud().innerHTML, /<div>Endo: bet 4 last time<\/div>/);
 });
