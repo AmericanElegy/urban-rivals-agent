@@ -32700,6 +32700,19 @@
         "kind": "official",
         "url": "https://www.urban-rivals.com/game/characters/?id_perso=2731"
       }
+    },
+    {
+      "ability": "Growth: - 1 Opp. Life Min 0",
+      "bonus": "After  : Power +3",
+      "clan": "Tolvack",
+      "damage": 1,
+      "name": "Molch Noel",
+      "power": 8,
+      "level": 2,
+      "source": {
+        "kind": "official",
+        "url": "https://www.urban-rivals.com/game/characters/?id_perso=2730"
+      }
     }
   ],
   "wiki_candidates": [
@@ -233900,6 +233913,50 @@
       ],
       "url": "https://www.urban-rivals.com/game/characters/?id_perso=2731",
       "collected_at": "2026-12-24T01:10:00.000Z"
+    },
+    {
+      "descriptions": [
+        {
+          "description": "In the event of a win by Molch Noel, the pillz counter of the opposing player decreases by 1 multiplied by the number of the round in which Molch Noel has won.",
+          "kind": "Ability",
+          "title": "Growth: -1 Opp Pillz. Min 2"
+        },
+        {
+          "description": "If Molch Noel wins the fight, the number of Life points of the player controlling the opposing character will be reduced by 1 multiplied by the number of the round in which Molch Noel has won, or up to a minimum of 0.",
+          "kind": "Ability",
+          "title": "Growth: - 1 Opp. Life Min 0"
+        },
+        {
+          "description": "The Power of Tolvack is increased by 3 points. This effect only activates if the player of Tolvack played an Oculus or Tolvack character in the previous round.",
+          "kind": "Clan Bonus",
+          "title": "After  : Power +3"
+        }
+      ],
+      "edition": "",
+      "levels": [
+        {
+          "ability": "Growth: -1 Opp Pillz. Min 2",
+          "ability_unlock_level": null,
+          "bonus": "After  : Power +3",
+          "clan": "Tolvack",
+          "damage": 1,
+          "level": 1,
+          "name": "Molch Noel",
+          "power": 8
+        },
+        {
+          "ability": "Growth: - 1 Opp. Life Min 0",
+          "ability_unlock_level": null,
+          "bonus": "After  : Power +3",
+          "clan": "Tolvack",
+          "damage": 1,
+          "level": 2,
+          "name": "Molch Noel",
+          "power": 8
+        }
+      ],
+      "url": "https://www.urban-rivals.com/game/characters/?id_perso=2730",
+      "collected_at": "2026-12-26T12:30:00.000Z"
     }
   ],
   "conditional_bonuses": {

@@ -128,6 +128,25 @@ class PrintedBetTests(unittest.TestCase):
         self.assertEqual((found.state.round, found.observed_card), (2, 2))
         self.assertEqual([p.used for p in found.state.players], [(3,), (0,)])
 
+    def test_round_one_that_the_game_calls_round_two(self):
+        # Live, 26 Dec 2026, a bug of the game: "ROUND 2 / 4" from the start,
+        # and Moloss, their lead, grey with "x0" before we had played.
+        reader, board = self.board("browser_dec26_round_one_called_two.jpg")
+        first = reader.board(board, allow_mid_match=True)
+        self.assertEqual((first.state.round, first.state.leader, first.observed_card), (1, 1, 0))
+        self.assertEqual([p.used for p in first.state.players], [(), ()])
+        self.assertEqual(first.state.players[1].hand[0].name, "Moloss")
+        self.assertEqual(reader.round_seen, 1)
+        # The next frame of that turn is still round 1.
+        again = reader.board(board.copy(), first.state, allow_mid_match=True)
+        self.assertEqual((again.state.round, again.observed_card), (1, 0))
+        # Then the real round 2, with the same number on it.
+        reader.capture = Image.open(FRAMES / "browser_dec26_real_round_two_after_it.jpg").convert("RGB")
+        second = reader.board(reader.capture.resize((1318, 744)), first.state, allow_mid_match=True)
+        self.assertEqual((second.state.round, second.state.leader), (2, 0))
+        self.assertEqual([p.used for p in second.state.players], [(2,), (0,)])
+        self.assertEqual([p.last_won for p in second.state.players], [True, False])
+
     def test_the_hud_in_a_window_of_another_size(self):
         # Live, 23 Dec 2026: the window grew to 1767 wide in round 2. The cards
         # grow with it, the HUD does not: no life was read again, no advice given.

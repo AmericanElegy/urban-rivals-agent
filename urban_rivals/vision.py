@@ -1864,6 +1864,19 @@ class CanvasReader:
         if previous is None and round_no==1 and (not (1<=life[0]<=30 and 1<=life[1]<=30) or not (0<=pillz[0]<=20 and 0<=pillz[1]<=20)):
             raise RecognitionError("Opening resources out of valid match range")
         used=tuple(tuple(i for i,n in enumerate(row) if n is not None) for row in spent)
+        # The game can call round 1 "ROUND 2 / 4" (live, 26 Dec 2026): their
+        # lead then looks played, grey with "x0", though nothing was paid or
+        # lost and no card of ours is out. No advice was given that round.
+        early_lead=()
+        if (self.GREY_PLAYED and round_no==2 and match and not used[0] and len(used[1])<=1
+                and ((previous is None and life[0]==life[1] and pillz==(12,12))
+                     or (previous is not None and previous.round==1
+                         and life==tuple(p.life for p in previous.players)
+                         and pillz==tuple(p.pillz for p in previous.players)))):
+            round_no=self.round_seen=self.round_now=1
+            early_lead=used[1]
+            used=((),())
+            spent=[tuple(None for _ in row) for row in spent]
         # The Dec 2026 client leaves the last round's winning card in colour
         # until the next round is played: one grey card short on that side.
         pending=[False,False]
@@ -1916,6 +1929,8 @@ class CanvasReader:
             if awaiting:
                 raise RecognitionError("Opponent's turn but a lead card is shown")
             leader,observed=1,lifted[0]
+        if early_lead:
+            leader,observed=1,early_lead[0]
         if awaiting:
             leader=1
             left=[i for i in range(len(hands[1])) if i not in used[1]]
