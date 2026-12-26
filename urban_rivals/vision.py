@@ -564,7 +564,7 @@ class CanvasReader:
     RESULT_LIVES=((.85,.33,.93,.45),(.85,.62,.93,.75))
 
     def opponent_name(self,image):
-        """("SKY6Z", "their club"): the opponent as the match screen names them
+        """("PLAYER7Z", "their club"): the opponent as the match screen names them
         top left, or None. The club may be missing. Same name on every frame
         of 39 of 40 matches of 26 Dec 2026."""
         import numpy as np

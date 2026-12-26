@@ -37,21 +37,21 @@ class PlayerBookTests(unittest.TestCase):
                          row("m2", 1, False, 0, 6, True), {"type": "result", "match": "m2", "result": "victory"},
                          row("m3", 1, False, 0, 5), {"type": "result", "match": "m3", "result": "draw"},
                          row("other", 1, False, 0, 9))
-        for m, name in (("m1", "S0Z3"), ("m2", "SOZ3"), ("m3", "s0z3"), ("other", "Somebody")):
+        for m, name in (("m1", "N0V4"), ("m2", "NOV4"), ("m3", "n0v4"), ("other", "Somebody")):
             book.note(m, name, "Club")
-        self.assertEqual(book.about("S0Z3", "Club", self.state(1), 0)["lines"],
+        self.assertEqual(book.about("N0V4", "Club", self.state(1), 0)["lines"],
                          ["Met 3 times before: you won 1, lost 1, drew 1",
                           "Echo: usually about 5 (4, 6 + Fury, 5)",
                           "Round 1, leading: usually about 5 (4, 6 + Fury, 5)"])
         # We lead: every card they may answer with, and their answers.
-        self.assertEqual(book.about("S0Z3", "Club", self.state(0))["lines"][1:],
+        self.assertEqual(book.about("N0V4", "Club", self.state(0))["lines"][1:],
                          ["Echo: usually about 5 (4, 6 + Fury, 5)", "Foxtrot: bet 0 last time"])
         self.assertIsNone(book.about("Stranger", "Club", self.state(1), 0))
-        self.assertEqual(book.history("S0Z3", "Club", but="m3")["met"], 2)          # not the match under way
+        self.assertEqual(book.history("N0V4", "Club", but="m3")["met"], 2)          # not the match under way
         # A round logged meanwhile must not make the advice wait for a new reading.
         with mock.patch.object(PlayerBook, "_lines", side_effect=AssertionError):
             book.rounds_path.write_text("", encoding="utf-8")
-            self.assertEqual(book.history("S0Z3", "Club")["met"], 3)
+            self.assertEqual(book.history("N0V4", "Club")["met"], 3)
 
     def test_a_streamer_is_known_from_their_videos(self):
         videos = [row(f"v{i}", 1, True, 2, 3, source="Mini__Macho - A video") for i in range(3)]
@@ -60,10 +60,10 @@ class PlayerBookTests(unittest.TestCase):
         self.assertEqual(lines[1], "Round 1, leading: usually about 1 (1, 1, 1)")   # their own side of the video
 
     def test_names(self):
-        self.assertEqual(name_key("GAMI-(M S T)"), name_key("gami (mst)"))
-        self.assertTrue(same_player(("S5ONIC", "Osteria"), ("5ONIC", "Osteria")))
-        self.assertFalse(same_player(("S5ONIC", "Osteria"), ("5ONIC", "Nostalgia")))
-        self.assertFalse(same_player(("Yoru", ""), ("Yori", "")))
+        self.assertEqual(name_key("DEMO-(A B C)"), name_key("demo (abc)"))
+        self.assertTrue(same_player(("E5XAMPLE", "The Club"), ("5XAMPLE", "The Club")))
+        self.assertFalse(same_player(("E5XAMPLE", "The Club"), ("5XAMPLE", "Elsewhere")))
+        self.assertFalse(same_player(("Demu", ""), ("Demi", "")))
         self.assertIsNone(self.book().about("★", "", self.state(1), 0))
         self.assertEqual(usual([(3, False), (0, False)]), "bet 3, 0")
 
@@ -79,10 +79,10 @@ class SessionNoteTests(unittest.TestCase):
         return s
 
     def test_two_frames_must_agree_on_the_name(self):
-        s = self.session(None, ("SKY", ""), ("SKY6Z", ""), ("SKY6Z", ""), ("never asked", ""))
+        s = self.session(None, ("PLAYER", ""), ("PLAYER7Z", ""), ("PLAYER7Z", ""), ("never asked", ""))
         for _ in range(6):
             s.note_opponent(None)
-        self.assertEqual([r["name"] for r in s.players._lines(s.players.names_path)], ["SKY6Z"])
+        self.assertEqual([r["name"] for r in s.players._lines(s.players.names_path)], ["PLAYER7Z"])
         first = s.session_id
         advice = {"status": "x", "recommendation": {"pillz": 2}}
         self.assertEqual(s._with_rival(advice), advice)                 # a stranger: no note
@@ -93,7 +93,7 @@ class SessionNoteTests(unittest.TestCase):
 
     def test_a_note_never_costs_the_advice(self):
         s = self.session()
-        s._rival = ("SKY6Z", "")
+        s._rival = ("PLAYER7Z", "")
         s.players = SimpleNamespace(about=lambda *a, **k: 1 / 0)
         advice = {"status": "x", "recommendation": {"pillz": 2}}
         self.assertEqual(s._with_rival(advice), advice)
