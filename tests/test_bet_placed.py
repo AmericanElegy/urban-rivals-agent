@@ -45,6 +45,17 @@ class BetPlacedTests(unittest.TestCase):
         self.assertEqual(set(self.advised), {7})
         self.assertEqual(self.session.state.players[0].pillz, 7)
 
+    def test_level_after_four_rounds_is_a_draw(self):
+        # Live, 27 Dec 2026: 9-9 on the screen, the last round not rebuilt, no
+        # result saved. A match left at equal lives is still not a draw.
+        for rounds, left, results in ((4, False, ["draw"]), (3, False, []), (4, True, [])):
+            session, said = vision.VisionSession(reader=self.reader, advisor=True), []
+            session.recorder = SimpleNamespace(finish=lambda i, m, result, **k: said.append(result))
+            session.state, session._rounds_played = START, rounds
+            with mock.patch.object(session, "_record_last_seen"), mock.patch.object(session, "_record_final", return_value=None):
+                session._end_match(None, (9, 9), left)
+            self.assertEqual(said, results)
+
     def test_a_result_screen_still_moving_in_is_looked_at_again(self):
         # Live, 26 Dec 2026: "DRAW", its lives readable three looks later.
         self.session.recorder = SimpleNamespace(finish=lambda *a, **k: None)

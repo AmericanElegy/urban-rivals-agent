@@ -226,6 +226,11 @@ Of 48 gaps in the logged matches of 23 and 24 Dec, 45 are now read from the save
     - A green-lit capsule glows whole (14 x 15): no advice in round 3 (13:48). Size limits widened for green-lit icons only.
     - 13:09: the reference box cut our "14" to "1" on a run's first frame and it was believed all match. The Advisor's reader now looks for the icons first, always.
     - 13:39: board read right (6 life against 17, 23%); reason for the flag unknown.
+    - 13:12: a minute of round 3 without advice. Their raised first card's title lay under a long player name; when their other three titles all stand lower, it is the first card (`opponent_lead`, `_title_reads`).
+    - 13:12 also ended 9-9 with no result saved: "After 4 rounds" at equal lives is now a draw even when the last round was not rebuilt (not when they left).
+    - Still open: 13:34, rounds 3 and 4 not recorded (0 pillz left, so no choice was missed).
+    - The day, 38 EFC matches: 25 won (13 of them because they left), 10 lost, 3 drawn; Jungo-Vortex 22-8-3 of it, a new deck (XU52, Dr Sheleto, Moriadanov, Synapsburg, Dregn Cr, Pr Vronkxxt, X-0DUS, Scylla Cr) 3-2. `matches.jsonl` put right for four matches (backup `matches.before-1227.jsonl`).
+    - **Quick panel, 27 Dec:** leads quick 2 of 6 were 0 bets, longer 10 of 48; answers quick 4 of 8, longer 9 of 40. All live days: leads quick 9 of 13, longer 30 of 116; answers quick 9 of 15, longer 19 of 110. Still a difference, much weaker than the first 7 of 7. Not for picks yet.
   - Fixed: a paid board that stood still for two frames was advised on and logged as the round's start (`_steady`); a draw was lost because the result screen's lives were still moving in (`RESULT_LOOKS`).
   - **Game bug, second time (13:28:39 match):** it too opened on "ROUND 2" with nothing played, straight after an opponent-left win (2 of about 20 such starts since 24 Dec). The new reader advised it correctly. After X-0DUS lost and recovered 2 pillz the top bar showed 10 all through the next round, the stake panel 12; the Advisor believed 10 (same bet either way, 31% shown instead of 47%). Not worked around. Report for the user to send: `local/bug-report-1226-second/`.
   - `matches.jsonl` put right (backup `matches.before-1226c.jsonl`): the draw and its last round added, three wrong pillz numbers corrected.

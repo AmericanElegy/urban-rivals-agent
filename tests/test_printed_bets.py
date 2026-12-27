@@ -154,6 +154,15 @@ class PrintedBetTests(unittest.TestCase):
         first = reader.board(board, allow_mid_match=True).state
         self.assertEqual([(p.life, p.pillz) for p in first.players], [(14, 12), (14, 12)])
 
+    def test_a_raised_first_card_under_a_long_name(self):
+        # Ahkab Cr's title is half covered; their other three stand lower.
+        reader, board = self.board("browser_dec27_lead_under_long_name.jpg")
+        found = reader.board(board, allow_mid_match=True)
+        self.assertEqual((found.state.round, found.state.leader, found.observed_card), (3, 1, 0))
+        # Nothing is raised on a board where the first move is ours.
+        reader, board = self.board("browser_dec27_life_cut_to_one.jpg")
+        self.assertIsNone(reader.board(board, allow_mid_match=True).observed_card)
+
     def test_a_green_lit_capsule_glows_whole(self):
         reader, board = self.board("browser_dec27_green_capsule.jpg")
         self.assertEqual(reader.read_resources(board),

@@ -1612,9 +1612,23 @@ class CanvasReader:
                            for band in bands):
                         lifted.append(i)
                         break
+        if not lifted and self.GREY_PLAYED and 0 not in used[1] and len(hands[1])==4:
+            # A long player name covers the raised first card's title (live,
+            # 27 Dec 2026: a minute of round 3 without advice). Their other
+            # three shrink only for a lead, so if all three stand lower it is
+            # the first.
+            if all(self._title_reads(image,hands,i,.140,.172) for i in (1,2,3)):
+                return [0]
         if len(lifted)==1 and self.GREY_PLAYED and self._only_hovered(image,hands,lifted[0]):
             return []
         return lifted
+
+    def _title_reads(self,image,hands,i,top,bottom):
+        """Their card i's own name stands between these heights."""
+        import difflib
+        x=self.CENTERS[i]
+        return difflib.SequenceMatcher(None,normalize(self.precise_text(image,(x-.055,top,x+.065,bottom),.7)),
+                                       normalize(hands[1][i].name)).ratio()>=.6
 
     def _only_hovered(self,image,hands,lead):
         """The mouse over an opponent's card lifts it a little, like a small
@@ -1622,11 +1636,7 @@ class CanvasReader:
         Excess Ld though the first move was ours. A real lead also shrinks
         their other cards, whose titles then stand lower. In 321 live boards
         of that day the titles never stood at both heights."""
-        import difflib
-        def reads(i,top,bottom):
-            x=self.CENTERS[i]
-            return difflib.SequenceMatcher(None,normalize(self.precise_text(image,(x-.055,top,x+.065,bottom),.7)),
-                                           normalize(hands[1][i].name)).ratio()>=.6
+        reads=lambda i,top,bottom: self._title_reads(image,hands,i,top,bottom)
         for i in range(len(hands[1])):
             if i==lead:
                 continue
@@ -2766,10 +2776,11 @@ class VisionSession:
                 us,them=lives
                 level=tie_value(self.state)         # Solomon wins on equal lives
                 # Same lives after a last round that was played: "DRAW" (twice
-                # live, 23 Dec 2026), not a match left at equal lives.
+                # live, 23 Dec 2026), not a match left at equal lives. The
+                # screen's "After 4 rounds" says so too (live, 27 Dec 2026).
                 result=("victory" if us>them or (us==them and level==1) else
                         "defeat" if us<them or level==0 else
-                        "draw" if entry is not None else None)
+                        "draw" if entry is not None or (not left and getattr(self,"_rounds_played",None)==4) else None)
         if result is not None:
             rank=getattr(self,"_rank",None)
             self.recorder.finish(self.session_id,self.mode,result,**({"left":True} if left else {}),**({"rank":rank} if rank else {}))
