@@ -147,6 +147,41 @@ class PrintedBetTests(unittest.TestCase):
         self.assertEqual([p.used for p in second.state.players], [(2,), (0,)])
         self.assertEqual([p.last_won for p in second.state.players], [True, False])
 
+    # Live, 27 Dec 2026; names are blacked out.
+    def test_life_is_read_by_its_icon_from_the_first_frame(self):
+        # The old box cut our "14" to "1", and it was believed all match.
+        reader, board = self.board("browser_dec27_life_cut_to_one.jpg")
+        first = reader.board(board, allow_mid_match=True).state
+        self.assertEqual([(p.life, p.pillz) for p in first.players], [(14, 12), (14, 12)])
+
+    def test_a_green_lit_capsule_glows_whole(self):
+        reader, board = self.board("browser_dec27_green_capsule.jpg")
+        self.assertEqual(reader.read_resources(board),
+                         {"our_life": 10, "our_pillz": 8, "opponent_life": 12, "opponent_pillz": 7})
+
+    def test_a_refund_the_bar_does_not_show(self):
+        # The game's bug again: the match opened on "ROUND 2 / 4", C-Ortez lost
+        # with 5 and got 4 back, but the bar said 7 until the stake panel opened.
+        reader, board = self.board("browser_dec27_opened_on_round_two.jpg")
+        first = reader.board(board, allow_mid_match=True).state
+        self.assertEqual((first.round, first.leader), (1, 0))
+        reader.capture = Image.open(FRAMES / "browser_dec27_refund_not_on_the_bar.jpg").convert("RGB")
+        second = reader.board(reader.capture.resize((1318, 744)), first, allow_mid_match=True)
+        self.assertEqual([(p.life, p.pillz) for p in second.state.players], [(10, 11), (14, 6)])
+        self.assertEqual(second.bar_lags, (7, 11))
+        self.assertEqual(second.spent[0][2], 5)
+        # Every later frame of the round too.
+        again = reader.board(reader.capture.resize((1318, 744)).copy(), second.state, allow_mid_match=True)
+        self.assertEqual(again.state.players[0].pillz, 11)
+
+    def test_a_refund_is_only_worked_out_in_a_match_with_the_bug(self):
+        reader, board = self.board("browser_dec27_opened_on_round_two.jpg")
+        first = reader.board(board, allow_mid_match=True).state
+        reader._called_two = False
+        reader.capture = Image.open(FRAMES / "browser_dec27_refund_not_on_the_bar.jpg").convert("RGB")
+        second = reader.board(reader.capture.resize((1318, 744)), first, allow_mid_match=True)
+        self.assertEqual((second.state.players[0].pillz, second.bar_lags), (7, None))
+
     def test_the_hud_in_a_window_of_another_size(self):
         # Live, 23 Dec 2026: the window grew to 1767 wide in round 2. The cards
         # grow with it, the HUD does not: no life was read again, no advice given.

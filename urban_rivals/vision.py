@@ -511,6 +511,8 @@ class Board:
     # only one that fits, or left unread because its label contradicts that.
     inferred: tuple[int, ...] = ()
     doubtful: tuple[int, ...] = ()
+    # (shown, real): our pillz where a bug of the game hides a refund.
+    bar_lags: tuple[int, int] | None = None
 
 
 class CanvasReader:
@@ -722,9 +724,11 @@ class CanvasReader:
                 if zoom<1:
                     raise RecognitionError(f"Life and pillz are unreadable (HUD at {zoom:.2f} of its usual size)")
                 # The larger HUD of the older client: as it always was read.
-        if getattr(self,"_icons_hud",False):
+        if self.GREY_PLAYED or getattr(self,"_icons_hud",False):
             # This window has the Dec 2026 HUD: the reference boxes miss it
-            # every frame, and failing through them cost ~2 s a frame.
+            # every frame, and failing through them cost ~2 s a frame. On the
+            # first frame of a run they can also cut "14" to "1", and then be
+            # believed all match (live, 27 Dec 2026: 3% shown for a fair start).
             located=self._located_resources(image)
             if located is not None:
                 return located
@@ -788,6 +792,11 @@ class CanvasReader:
         rows={"opponent":((.1,.5),(.02,.055),(.005,.075)),"our":((.5,.85),(.94,.98),(.915,.99))}
         resources={}
         whitened=None
+        def wider(x,y,w,h):
+            # A green-lit capsule glows whole, not only its purple half: 14 x 15
+            # (live, 27 Dec 2026: a round without advice). Digits are 17 or more
+            # tall.
+            return 2 if lit_green[y:y+h,x:x+w].sum()*2>w*h else 0
         self.green_hud=set()    # sides (0 ours, 1 theirs) whose heart is lit green
         for side,((x1,x2),(cy1,cy2),(ny1,ny2)) in rows.items():
             heart=None
@@ -799,8 +808,9 @@ class CanvasReader:
                 _,_,stats,_=cv2.connectedComponentsWithStats(part)
                 size=((12,22),(120,330)) if kind=="life" else ((5,13),(25,110))
                 icons=[(x,y,w,h) for x,y,w,h,area in stats[1:]
-                       if size[0][0]*H/744<=w<=size[0][1]*H/744 and size[0][0]*H/744<=h<=size[0][1]*H/744
-                       and size[1][0]*(H/744)**2<=area<=size[1][1]*(H/744)**2
+                       if size[0][0]*H/744<=w<=(size[0][1]+wider(x,y,w,h))*H/744
+                       and size[0][0]*H/744<=h<=(size[0][1]+wider(x,y,w,h))*H/744
+                       and size[1][0]*(H/744)**2<=area<=(size[1][1]+20*wider(x,y,w,h))*(H/744)**2
                        and cy1<=(y+h/2)/H<=cy2
                        # A lit HUD draws its digits in the same colour; they
                        # are taller than wide and hollow, the heart is not
@@ -1886,12 +1896,15 @@ class CanvasReader:
         # lead then looks played, grey with "x0", though nothing was paid or
         # lost and no card of ours is out. No advice was given that round.
         early_lead=()
+        if previous is None:
+            self._called_two,self._bar_lags=False,None
         if (self.GREY_PLAYED and round_no==2 and match and not used[0] and len(used[1])<=1
                 and ((previous is None and life[0]==life[1] and pillz==(12,12))
                      or (previous is not None and previous.round==1
                          and life==tuple(p.life for p in previous.players)
                          and pillz==tuple(p.pillz for p in previous.players)))):
             round_no=self.round_seen=self.round_now=1
+            self._called_two=True
             early_lead=used[1]
             used=((),())
             spent=[tuple(None for _ in row) for row in spent]
@@ -1967,6 +1980,9 @@ class CanvasReader:
         if previous:
             new=[set(used[i])-set(previous.players[i].used) for i in range(2)]
             if round_no==previous.round:
+                lag=getattr(self,"_bar_lags",None)
+                if lag and round_no==2 and pillz[0]==lag[0]:
+                    pillz=(lag[1],pillz[1])
                 last=tuple(p.last_won for p in previous.players)
                 running=tuple(p.effects for p in previous.players)
                 if leader!=previous.leader:
@@ -2035,6 +2051,27 @@ class CanvasReader:
                                     continue
                                 found.append((our_move.card,op_index,our_move.pillz,their_bid,after))
                     return found
+                if getattr(self,"_called_two",False) and previous.round==1 and allow_mid_match:
+                    # The same bug: pillz our round-1 card gave back are ours,
+                    # but the bar shows them only once the stake panel opens
+                    # (live: 10 for 12 on 26 Dec 2026, 7 for 11 on the 27th).
+                    # Only when the bar is exactly what our bet left, and every
+                    # bet that fits their side gives us the same total.
+                    due=set()
+                    for ours,theirs in ((o,t) for o in cards(0) for t in cards(1)):
+                        for bid,fury in ((b,f) for b in bids(0,ours,True) for f in (False,True)):
+                            if previous.players[0].pillz-bid-3*fury!=pillz[0]:
+                                continue
+                            for their_bid,their_fury in ((b,f) for b in bids(1,theirs,True) for f in (False,True)):
+                                try:
+                                    after=resolve(previous,Move(ours,bid,fury),Move(theirs,their_bid,their_fury))
+                                except ValueError:
+                                    continue
+                                if tuple(p.life for p in after.players)==life and after.players[1].pillz==pillz[1]:
+                                    due.add(after.players[0].pillz)
+                    if len(due)==1 and max(due)>pillz[0]:
+                        self._bar_lags=(pillz[0],max(due))
+                        pillz=(max(due),pillz[1])
                 # The same round transition is read on every frame of a turn:
                 # the search (seconds when bids are unknown) is done once.
                 key=(previous,life,pillz,used,observed,tuple(pending),tuple(map(tuple,spent)))
@@ -2162,7 +2199,8 @@ class CanvasReader:
             self._leads_seen[round_no]=observed
         # A bid still unknown is stored as unknown (None) for the recorder.
         spent=tuple(tuple(None if n==UNREAD_SPEND else n for n in row) for row in spent)
-        return Board(state,observed,seconds,spent,inferred,doubtful)
+        lag=getattr(self,"_bar_lags",None) if round_no==2 else None
+        return Board(state,observed,seconds,spent,inferred,doubtful,lag)
 
 
 class VisionSession:
@@ -2686,7 +2724,8 @@ class VisionSession:
     @staticmethod
     def _worked_out(board):
         """The recorder's marks for bids no label on this board gave."""
-        marks={"inferred":getattr(board,"inferred",()),"unread":getattr(board,"doubtful",())}
+        marks={"inferred":getattr(board,"inferred",()),"unread":getattr(board,"doubtful",()),
+               "bar_lags":getattr(board,"bar_lags",None)}
         return {k:v for k,v in marks.items() if v}
 
     def _record_last_seen(self):

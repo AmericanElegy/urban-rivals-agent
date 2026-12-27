@@ -218,7 +218,7 @@ class MatchRecorder:
     def round(self, match_id: str, mode: str, before: State, after: State, spent,
               final: bool = False, filled: bool = False, fury_known=None,
               single_read: bool = False, pillz_seen=None, unread=(), clash_read=(),
-              inferred=()) -> dict | None:
+              inferred=(), bar_lags=None) -> dict | None:
         """Record the round that turned `before` into `after` (one card each).
 
         final: the match's last round, reconstructed by the engine (no board
@@ -236,7 +236,9 @@ class MatchRecorder:
         clash_read: for a rebuilt round, the sides whose bid the clash
         screen settled; marked.
         inferred: the sides whose bid the board reader worked out, as the only
-        one that fits the board after; marked like one worked out here."""
+        one that fits the board after; marked like one worked out here.
+        bar_lags: (shown, real), our pillz after this round where a bug of the
+        game hides what a card gave back; marked as corrected."""
         new = [set(after.players[i].used) - set(before.players[i].used) for i in range(2)]
         if any(len(s) != 1 for s in new):
             return None
@@ -319,6 +321,9 @@ class MatchRecorder:
             # One read value changed (a 1/7, 2/7, 3/8 digit swap or a bet added
             # back): the only such change the engine replays.
             entry["corrected"] = corrected
+        elif bar_lags is not None:
+            entry["corrected"] = {"field": "after[0].pillz", "read": bar_lags[0], "used": bar_lags[1],
+                                  "why": "the game's bar lags behind a refund (match opened on ROUND 2)"}
         if day_inferred:
             # Clock not read; the only one of Day/Night that fits the result.
             entry["day_inferred"] = True
