@@ -76,18 +76,19 @@
   function showRecommendation(rec) {
     if (!rec) return;
     const hud = hudBox();
+    // The move in large type and at most two short lines under it: with
+    // everything shown the panel was too much to read in a turn (James, 27 Dec 2026).
     const winPct = Math.round((rec.win_prob ?? 0.5) * 100);
-    const furyText = rec.fury ? "ON" : "OFF";
-    const outlook = rec.outlook ? `<div style="color:#fde68a;margin-top:2px;"><strong>This round:</strong> ${rec.outlook}</div>` : "";
-    const rival = rec.rival ? `<div style="border-top:1px solid rgba(255,255,255,0.15);margin-top:6px;padding-top:5px;max-width:290px;color:#cbd5e1;font-size:12px;"><strong>${plain(rec.rival.name)}</strong>${rec.rival.lines.map((line) => `<div>${plain(line)}</div>`).join("")}</div>` : "";
+    const fury = rec.fury ? ` <span style="color:#fb923c;">+ FURY</span>` : "";
+    const outlook = rec.outlook ? ` · Round: ${rec.outlook}` : "";
+    // Of what is known about the opponent, only their habit for this turn.
+    const habit = (rec.rival?.lines ?? []).find((line) => !/^Met \d|^\d+ rounds seen/.test(line));
+    const rival = habit ? `<div style="color:#94a3b8;font-size:12px;margin-top:3px;max-width:290px;">Seen before: ${plain(habit)}</div>` : "";
     hud.innerHTML = `
-      <div style="font-weight:700;color:#8ab4f8;margin-bottom:4px;">
-        UR Agent · ${(rec.mode || "training").toUpperCase()}${rec.round ? ` · ROUND ${rec.round}` : ""}
-      </div>
-      <div><strong>Card:</strong> ${rec.card_name} (${rec.stars}★ · ${rec.power}/${rec.damage})</div>
-      <div><strong>Pillz:</strong> ${rec.pillz} &nbsp;|&nbsp; <strong>Fury:</strong> ${furyText}</div>
-      <div style="color:#a7f3d0;margin-top:2px;"><strong>Win match:</strong> ${winPct}%</div>
-      ${outlook}
+      <div style="color:#94a3b8;font-size:11px;">${(rec.mode || "training").toUpperCase()}${rec.round ? ` · ROUND ${rec.round}` : ""}</div>
+      <div style="font-size:20px;font-weight:700;line-height:1.3;">${rec.card_name}</div>
+      <div style="font-size:20px;font-weight:700;line-height:1.3;color:#8ab4f8;">${rec.pillz} pillz${fury}</div>
+      <div style="color:#a7f3d0;margin-top:3px;max-width:290px;">Match ${winPct}%${outlook}</div>
       ${rival}
     `;
   }
