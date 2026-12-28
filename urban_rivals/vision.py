@@ -2213,6 +2213,12 @@ class CanvasReader:
         return Board(state,observed,seconds,spent,inferred,doubtful,lag)
 
 
+# Both players' life at the start tells the mode, whatever the popup was left on:
+# all 1,354 EFC matches seen up to 28 Dec 2026 began at 14, all 96 tournament
+# matches at 12, all 16 against the game's AI at 15.
+MODE_BY_LIFE={14:"efc",12:"tourney",15:"training"}
+
+
 class VisionSession:
     """Single-match, single-action-per-frame state machine. Defaults to inspect."""
     def __init__(self, reader=None, execute=False, iterations=500, clock=time.monotonic, mode="training", advisor=False, calibration=None, recorder=None, players=None):
@@ -2245,6 +2251,7 @@ class VisionSession:
         self.recorder=recorder
         # Optional PlayerBook: who each opponent was, and what they did before.
         self.players=players
+        self._versus_ai=False
         self._finished=False
         self.fury_on=False
         self.expected_damage=None
@@ -2266,6 +2273,7 @@ class VisionSession:
         """Advisor, once a frame is answered: read who this match is against,
         until two frames agree, and keep it. Never delays the advice."""
         if (self.players is None or not self.advisor or self.execute or self.state is None or self._finished
+                or self._versus_ai
                 or getattr(self,"_rival",None) or not hasattr(self.reader,"opponent_name")):
             return
         looks=getattr(self,"_rival_looks",[])
@@ -2293,6 +2301,16 @@ class VisionSession:
             self._rival_note=(key,None)         # a note must never cost the advice
         note=self._rival_note[1]
         return {**res,"recommendation":{**advice,"rival":note}} if note else res
+
+    def _mode_from_life(self,state):
+        """Advisor: the mode, from the board a match opens on."""
+        if not self.advisor or self.execute or state.round!=1:
+            return
+        life={p.life for p in state.players}
+        mode=MODE_BY_LIFE.get(next(iter(life))) if len(life)==1 else None
+        if mode is not None:
+            self.mode=mode
+            self._versus_ai=mode=="training"    # not a person to keep notes on
 
     def pictures_missed(self,seconds):
         """The bridge, before a frame that comes long after the last one (the
@@ -2948,7 +2966,7 @@ class VisionSession:
         self.state=self.submitted=None
         self._finished=False
         self._last_recommendation=None
-        self._rival,self._rival_looks=None,[]
+        self._rival,self._rival_looks,self._versus_ai=None,[],False
         self._pause=None
         self._unread=self._looked=0
         self.reader.round_seen=None
@@ -3245,6 +3263,7 @@ class VisionSession:
                     self._recorded=(self.session_id,self.state.round)
             self.state=board.state
             self.observed=board.observed_card
+            self._mode_from_life(board.state)
             if not self.execute:
                 if self.advisor:
                     rec = recommend_move(self.state, side=0, observed_card=board.observed_card, mode=self.mode)

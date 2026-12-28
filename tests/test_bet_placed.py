@@ -45,6 +45,23 @@ class BetPlacedTests(unittest.TestCase):
         self.assertEqual(set(self.advised), {7})
         self.assertEqual(self.session.state.players[0].pillz, 7)
 
+    def test_the_starting_life_tells_the_mode(self):
+        # Live, 28 Dec 2026: matches against the game's AI (15 life each) were
+        # saved as EFC, the mode the popup was left on.
+        for lives, chosen, mode in (((15, 15), "efc", "training"), ((14, 14), "training", "efc"),
+                                    ((12, 12), "efc", "tourney"), ((15, 14), "efc", "efc"), ((9, 9), "efc", "efc")):
+            session = vision.VisionSession(reader=self.reader, advisor=True, mode=chosen)
+            start = State(tuple(Player(hand(s), n, 12) for s, n in zip("ab", lives)), leader=0, round=1)
+            self.boards = [board(12, start)]
+            session.step(None)
+            self.assertEqual((session.mode, session._versus_ai), (mode, mode == "training"), lives)
+        # Only the board a match opens on: life can reach 15 later.
+        session = vision.VisionSession(reader=self.reader, advisor=True, mode="efc")
+        later = replace(START, players=tuple(replace(p, life=15) for p in START.players))
+        self.boards = [board(7, later)]
+        session.step(None)
+        self.assertEqual(session.mode, "efc")
+
     def test_level_after_four_rounds_is_a_draw(self):
         # Live, 27 Dec 2026: 9-9 on the screen, the last round not rebuilt, no
         # result saved. A match left at equal lives is still not a draw.

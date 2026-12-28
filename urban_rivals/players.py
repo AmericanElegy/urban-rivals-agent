@@ -82,7 +82,9 @@ class PlayerBook:
             names = {r["match"]: (r["name"], r.get("club", "")) for r in self._lines(self.names_path)}
             rows, channels = {}, {}
             for r in self._lines(self.rounds_path):
-                if r.get("match") in names:
+                if r.get("mode") == "training":
+                    names.pop(r.get("match"), None)     # the game's AI, not a person
+                elif r.get("match") in names:
                     rows.setdefault(r["match"], []).append(r)
                 elif r.get("source") and r.get("type") == "round":
                     channels.setdefault(name_key(str(r["source"]).split(" - ")[0]), []).append(r)

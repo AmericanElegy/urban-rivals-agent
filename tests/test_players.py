@@ -17,7 +17,7 @@ THEIRS = tuple(Card(n, 7, 4, 3, "B") for n in ("Echo", "Foxtrot", "Golf", "Hotel
 
 def row(match, round_no, we_led, card, bid, fury=False, **more):
     hands = [[{"name": c.name} for c in h] for h in (OURS, THEIRS)]
-    return {"type": "round", "match": match, "mode": "efc", "round": round_no, "we_led": we_led, "hands": hands,
+    return {"type": "round", "match": match, "mode": more.pop("mode", "efc"), "round": round_no, "we_led": we_led, "hands": hands,
             "played": [0, card], "pillz": [1, bid], "fury": [False, fury],
             "before": [{"life": 14, "pillz": 12}, {"life": 14, "pillz": 12}], **more}
 
@@ -59,6 +59,12 @@ class PlayerBookTests(unittest.TestCase):
         self.assertEqual(lines[0], "3 rounds seen in their videos")
         self.assertEqual(lines[1], "Round 1, leading: usually about 1 (1, 1, 1)")   # their own side of the video
 
+    def test_the_games_own_ai_is_not_a_player_met(self):
+        book = self.book(row("ai", 1, False, 0, 4, mode="training"), row("m1", 1, False, 0, 6))
+        for m in ("ai", "m1"):
+            book.note(m, "N0V4", "Club")
+        self.assertEqual(book.history("N0V4", "Club")["met"], 1)
+
     def test_names(self):
         self.assertEqual(name_key("DEMO-(A B C)"), name_key("demo (abc)"))
         self.assertTrue(same_player(("E5XAMPLE", "The Club"), ("5XAMPLE", "The Club")))
@@ -90,6 +96,14 @@ class SessionNoteTests(unittest.TestCase):
         self.assertEqual(s._with_rival(advice)["recommendation"]["rival"]["lines"], ["Met 1 time before: you won 0, lost 0"])
         self.assertNotIn("rival", advice["recommendation"])
         self.assertNotEqual(first, s.session_id)
+
+    def test_no_note_is_kept_on_the_games_ai(self):
+        s = self.session()          # a name asked for would raise
+        s._versus_ai = True
+        s.note_opponent(None)
+        self.assertEqual(list(s.players._lines(s.players.names_path)), [])
+        s._next_match()
+        self.assertFalse(s._versus_ai)
 
     def test_a_note_never_costs_the_advice(self):
         s = self.session()
