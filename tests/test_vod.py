@@ -1223,6 +1223,10 @@ class BottomRoundTests(unittest.TestCase):
         self.assertEqual(catalog.by_ability(harrow, both).level, 4)
         missed = lambda: ["Damage -2 Opp Power, Min 1"]
         self.assertEqual(catalog.by_ability(harrow, missed).level, 4)
+        # One letter wrong in a long word (live, 28 Dec 2026).
+        kontro = catalog.resolve("Kontrø Ld", stars=3)
+        self.assertEqual(catalog.by_ability(kontro, lambda: ["Ater:Pouer", "", "Eombusti.Min2 Ater:Pouer"]).level, 4)
+        self.assertEqual(catalog.by_ability(kontro, lambda: ["-1 0pp Pilz. Min 2 After:Power +3"]).level, 3)
 
     def test_cards_changed_in_the_live_game(self):
         from urban_rivals.star_catalog import StarCatalog

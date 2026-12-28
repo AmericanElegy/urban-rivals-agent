@@ -168,6 +168,38 @@ class PrintedBetTests(unittest.TestCase):
         self.assertEqual(reader.read_resources(board),
                          {"our_life": 10, "our_pillz": 8, "opponent_life": 12, "opponent_pillz": 7})
 
+    def test_a_blue_lit_capsule_glows_whole(self):
+        # Live, 28 Dec 2026: Segar's Dope lit their pillz blue all through round 4.
+        reader, board = self.board("browser_dec28_blue_capsule.jpg")
+        self.assertEqual(reader.read_resources(board),
+                         {"our_life": 10, "our_pillz": 5, "opponent_life": 9, "opponent_pillz": 4})
+
+    def test_the_stake_panel_prints_its_round(self):
+        from urban_rivals.vision import VisionSession, normalize
+        reader, board = self.board("browser_dec28_round_three_panel.jpg")
+        self.assertEqual(normalize(reader.text(board, VisionSession.PANEL_ROUND, .5)), "round34")
+
+    def test_a_card_whose_numbers_and_stars_disagree_is_looked_at_again(self):
+        # Live, 28 Dec 2026: this foil Wez Cr was kept all match at 1 star, 2/1.
+        from urban_rivals.vision import RecognitionError
+        reader, board = self.board("browser_dec28_foil_card.jpg")
+        wez = reader.board(board, allow_mid_match=True).state.players[1].hand[1]
+        self.assertEqual((wez.name, wez.stars, wez.power, wez.damage), ("Wez Cr", 2, 7, 2))
+        reader, board = self.board("browser_dec28_foil_card.jpg")
+        number, spot = reader.number, reader.stat_box(reader.CENTERS[1], 0)[0]
+
+        def no_power(image, box, *more):
+            if box[0] == spot and box[3] - box[1] > .06:        # his power, not his damage
+                raise RecognitionError("unreadable")
+            return number(image, box, *more)
+        stars = reader.stars
+        reader.number = no_power
+        reader.stars = lambda image, x, y: 1 if x == reader.CENTERS[1] else stars(image, x, y)
+        for _ in range(2):
+            with self.assertRaisesRegex(RecognitionError, "numbers and stars disagree"):
+                reader.board(board, allow_mid_match=True)
+        self.assertEqual(reader.board(board, allow_mid_match=True).state.players[1].hand[1].stars, 1)     # not for ever
+
     def test_a_refund_the_bar_does_not_show(self):
         # The game's bug again: the match opened on "ROUND 2 / 4", C-Ortez lost
         # with 5 and got 4 back, but the bar said 7 until the stake panel opened.

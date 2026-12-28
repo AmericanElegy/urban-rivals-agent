@@ -65,6 +65,15 @@ class LastRoundLeadTests(unittest.TestCase):
         self.assertEqual(OURS[rec["card_index"]].name, "Charlie")
         self.assertLessEqual(rec["pillz"] + 3 * rec["fury"], self.free["our_pillz"])
 
+    def test_the_panel_of_round_3_is_not_taken_for_round_4(self):
+        # Live, 28 Dec 2026: the numbers fitted a round 3 of 0 bets.
+        for label, advised in (("ROUND 3/4", False), ("ROUND 4/4", True), ("", True)):
+            s = self.session(self.free)
+            s._note_round3_hud(None)
+            read = s.reader.text
+            s.reader.text = lambda image, box, minimum=.8: label if box == s.PANEL_ROUND else read(image, box, minimum)
+            self.assertEqual(s._last_round_lead(None) is not None, advised, label)
+
     def test_no_advice_when_our_pillz_before_the_stake_are_unknown(self):
         panel = dict(self.free, our_pillz=0)
         self.assertIsNone(self.session(panel)._last_round_lead(None))

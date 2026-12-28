@@ -324,6 +324,14 @@ class StarCatalog:
         worded = [(e, w - own_words, own_words - w) for e, w in worded if w - own_words]
         if not twins and not worded:
             return evo
+
+        def there(word, letters):
+            """The word in the read letters, a long one with a letter wrong:
+            "Eombusti" (Kontrø Ld's 4 stars counted as 3, live 28 Dec 2026)."""
+            n = len(word)
+            return word in letters or n >= 6 and any(
+                difflib.SequenceMatcher(None, word, letters[i:i + n], autojunk=False).ratio() >= .8
+                for i in range(len(letters) - n + 1))
         for text in read():
             fits = [e for e in twins if numbers(e.ability_text + e.bonus_text) == numbers(text)
                     and difflib.SequenceMatcher(None, _normalize(text), _normalize(e.ability_text + e.bonus_text),
@@ -334,7 +342,7 @@ class StarCatalog:
             # word inside the read letters.
             seen = re.sub(r"[^a-z]", "", text.lower())
             fits = [e for e, theirs, mine in worded
-                    if all(w in seen for w in theirs) and not any(w in seen for w in mine)]
+                    if all(there(w, seen) for w in theirs) and not any(there(w, seen) for w in mine)]
             if len(fits) == 1:
                 return fits[0]
         return evo

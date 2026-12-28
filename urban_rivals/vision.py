@@ -784,19 +784,22 @@ class CanvasReader:
         H,W=frame.shape[:2]
         r,g,b=frame[...,0],frame[...,1],frame[...,2]
         # A heart is red, or flat blue (#2e9bff) or green (~#3fee20) while
-        # that side's HUD is lit; a green-lit capsule is all green.
+        # that side's HUD is lit; a lit capsule is all green, or two deeper
+        # blues than its digits (their Dope, live 28 Dec 2026: round 4 without
+        # advice).
         lit_green=(g>190)&(r<120)&(b<90)
+        lit_blue=(r<50)&(g>40)&(g<148)&(b>205)
         masks={"life":((r>190)&(g<70)&(b<80))|((r<80)&(g>130)&(g<185)&(b>235))|lit_green,
-               "pillz":((r>120)&(b>150)&(g<90))|lit_green}
+               "pillz":((r>120)&(b>150)&(g<90))|lit_blue|lit_green}
         # (side, x range, icon centre y range, number box y range)
         rows={"opponent":((.1,.5),(.02,.055),(.005,.075)),"our":((.5,.85),(.94,.98),(.915,.99))}
         resources={}
         whitened=None
         def wider(x,y,w,h):
-            # A green-lit capsule glows whole, not only its purple half: 14 x 15
+            # A lit capsule glows whole, not only its purple half: 14 x 15
             # (live, 27 Dec 2026: a round without advice). Digits are 17 or more
             # tall.
-            return 2 if lit_green[y:y+h,x:x+w].sum()*2>w*h else 0
+            return 2 if max(lit[y:y+h,x:x+w].sum() for lit in (lit_green,lit_blue))*5>2*w*h else 0
         self.green_hud=set()    # sides (0 ours, 1 theirs) whose heart is lit green
         for side,((x1,x2),(cy1,cy2),(ny1,ny2)) in rows.items():
             heart=None
@@ -1149,6 +1152,7 @@ class CanvasReader:
     # The Dec 2026 browser client draws a played card in greyscale with no
     # pill marker; only the live Advisor reader looks for that.
     GREY_PLAYED=False
+    _doubts=0
 
     @staticmethod
     def grey_card(image,x,side):
@@ -1723,6 +1727,7 @@ class CanvasReader:
         day=self.day(image)
         hands=[]
         spent=[]
+        doubted=[]      # cards taken at a level that prints other numbers than were read
         raised_titles={}
         if self.GREY_PLAYED and self.initial_hand is None:
             self._read_ahead(image)
@@ -1865,6 +1870,7 @@ class CanvasReader:
                                         if e.power in powers and e.damage in damages]
                                 if len(levels)==1:
                                     evo=levels[0]
+                                    power,damage=evo.power,evo.damage       # settled
                             evo=face or evo
                         if self.GREY_PLAYED and evo is not None:
                             # Stars on a special frame sit on the art, without
@@ -1872,6 +1878,9 @@ class CanvasReader:
                             # live 13 Dec 2026: 1 for 2); its ability settles it.
                             evo=self.catalog.star_catalog.by_ability(
                                 evo,lambda:[self.card_text(image,x,side,d) for d in (0,self.SELECTED_DROP,-self.SELECTED_DROP)])
+                        if evo is not None and any(seen is not None and seen!=printed for seen,printed in
+                                                   ((power,evo.power),(damage,evo.damage))):
+                            doubted.append(evo.name)
                         if evo is not None:
                             c=evo.card
                         else:
@@ -1901,6 +1910,17 @@ class CanvasReader:
         pillz=(resources["our_pillz"],resources["opponent_pillz"])
         if previous is None and round_no==1 and (not (1<=life[0]<=30 and 1<=life[1]<=30) or not (0<=pillz[0]<=20 and 0<=pillz[1]<=20)):
             raise RecognitionError("Opening resources out of valid match range")
+        if self.GREY_PLAYED and self.initial_hand is None:
+            # The hand is fixed from here on, so look again before trusting a
+            # doubtful card. A foil Wez Cr 2 stars 7/2 was taken for his 1 star
+            # 2/1 all match, "100%" shown (live, 28 Dec 2026); EFC, 14 life
+            # each, allows no 1-star card. Twice at most: a card can have changed.
+            if round_no==1 and life==(14,14):
+                doubted+=[c.name for hand in hands for c in hand if c.stars==1]
+            if doubted and self._doubts<2:
+                self._doubts+=1
+                raise RecognitionError(f"{doubted[0]}: numbers and stars disagree; looking again")
+            self._doubts=0
         used=tuple(tuple(i for i,n in enumerate(row) if n is not None) for row in spent)
         # The game can call round 1 "ROUND 2 / 4" (live, 26 Dec 2026): their
         # lead then looks played, grey with "x0", though nothing was paid or
@@ -2497,6 +2517,8 @@ class VisionSession:
         return {i for i in range(len(theirs.hand)) if i not in theirs.used
                 and normalize(theirs.hand[i].name) in raised}
 
+    PANEL_ROUND=(.72,.26,.86,.325)      # "ROUND n/4" on top of the stake panel
+
     def _last_round_lead(self,image):
         """Advisor: with one card left in round 4 the game skips the YOUR
         TURN board and opens the stake panel at once, whoever leads, so only
@@ -2513,6 +2535,12 @@ class VisionSession:
         round is recorded too, marked as rebuilt."""
         state=self.state
         if state is None or state.round!=3 or not hasattr(self.reader,"read_resources"):
+            return None
+        printed=re.search(r"round([1-4])4",normalize(self.reader.text(image,self.PANEL_ROUND,.5))) if hasattr(self.reader,"text") else None
+        if printed and printed[1]!="4":
+            # Round 3's own panel. A 0 bet each way can leave every number as
+            # it was, and then our card on the panel passed for the last one
+            # (twice live, 28 Dec 2026: a round 4 that never was).
             return None
         try:
             hud=self.reader.read_resources(image)
